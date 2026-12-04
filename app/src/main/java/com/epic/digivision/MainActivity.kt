@@ -38,6 +38,8 @@ import java.util.UUID
 import jcifs.smb.SmbFile
 import jcifs.smb.SmbFileInputStream
 import jcifs.smb.NtlmPasswordAuthenticator
+import jcifs.CIFSContext
+import jcifs.context.SingletonContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -66,7 +68,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingBrowserMode: String? = null // "folder" or "files"
     private val smbFiles = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var smbRootUrl: String? = null
-    private var smbAuth: NtlmPasswordAuthenticator? = null
+    private var smbContext: CIFSContext? = null
 
     private val filePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -198,14 +200,15 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 val auth = NtlmPasswordAuthenticator("", user, password)
+                val context = SingletonContext.getInstance().withCredentials(auth)
                 val rootUrl = "smb://${host}/$share/"
-                val root = SmbFile(rootUrl, auth)
+                val root = SmbFile(rootUrl, context)
                 if (!root.exists() || !root.isDirectory) throw Exception("Share not found or access denied: $rootUrl")
                 smbRootUrl = rootUrl
-                smbAuth = auth
+                smbContext = context
                 smbFiles.clear()
                 val payload = JSONArray()
-                collectSmbFiles(root, "", payload, auth)
+                collectSmbFiles(root, "", payload, context)
                 getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putString(KEY_SMB_HOST, host).putString(KEY_SMB_SHARE, share)
                     .putString(KEY_SMB_USER, user).putString(KEY_SMB_PASS, password).apply()
@@ -218,14 +221,14 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun collectSmbFiles(directory: SmbFile, relative: String, out: JSONArray, auth: NtlmPasswordAuthenticator) {
+    private fun collectSmbFiles(directory: SmbFile, relative: String, out: JSONArray, context: CIFSContext) {
         val children = directory.listFiles()
         for (child in children) {
             val name = child.name.trimEnd('/')
             if (name.isBlank() || name.startsWith(".")) continue
             val rel = if (relative.isEmpty()) name else "$relative/$name"
             if (child.isDirectory) {
-                collectSmbFiles(child, rel, out, auth)
+                collectSmbFiles(child, rel, out, context)
             } else if (isSupportedPatternFile(name)) {
                 val token = UUID.randomUUID().toString()
                 smbFiles[token] = child.toString()
@@ -909,8 +912,8 @@ class MainActivity : AppCompatActivity() {
                 if (uriString.startsWith("smbfile://")) {
                     val token = uriString.removePrefix("smbfile://")
                     val remote = smbFiles[token] ?: return ""
-                    val auth = smbAuth ?: return ""
-                    return SmbFileInputStream(SmbFile(remote, auth)).bufferedReader().use { it.readText() }
+                    val context = smbContext ?: return ""
+                    return SmbFileInputStream(SmbFile(remote, context)).bufferedReader().use { it.readText() }
                 }
                 val uri = Uri.parse(uriString)
                 if (uri.scheme == "file" && uri.path != null) {
