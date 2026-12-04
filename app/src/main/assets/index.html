@@ -947,8 +947,8 @@ function buildAndroidTreeFromPayload(items, rootName = "Android Folder") {
     if (parts.length === 0) continue;
 
     let current = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const folderName = parts[i];
+    const directoryParts = item.kind === "directory" ? parts : parts.slice(0, -1);
+    for (const folderName of directoryParts) {
       if (!current.childrenMap.has(folderName)) {
         current.childrenMap.set(folderName, {
           name: folderName,
@@ -960,6 +960,7 @@ function buildAndroidTreeFromPayload(items, rootName = "Android Folder") {
       current = current.childrenMap.get(folderName);
     }
 
+    if (item.kind === "directory") continue;
     const fileName = parts[parts.length - 1];
     const ext = fileName.split(".").pop().toLowerCase();
     if (validExts.includes(ext)) {
@@ -969,6 +970,13 @@ function buildAndroidTreeFromPayload(items, rootName = "Android Folder") {
         ext,
         uri: item.uri || "",
         getFile: async () => {
+          if (hasAndroidBridge() && item.uri && typeof window.AndroidBridge.readFileBase64 === "function") {
+            const encoded = window.AndroidBridge.readFileBase64(item.uri);
+            const binary = atob(encoded || "");
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return new File([bytes], fileName, { type: "application/octet-stream" });
+          }
           const text = (hasAndroidBridge() && typeof window.AndroidBridge.readFileText === "function" && item.uri)
             ? window.AndroidBridge.readFileText(item.uri)
             : "";
@@ -977,7 +985,6 @@ function buildAndroidTreeFromPayload(items, rootName = "Android Folder") {
       });
     }
   }
-
   return root;
 }
 
@@ -993,29 +1000,27 @@ function renderAndroidDirectoryNode(node) {
   renderExplorerEntries();
 }
 
-async function applyAndroidFolderItems(items, rootName = null) {
+async function applyAndroidFolderItems(items, rootName = null, preservePath = false) {
+  // Keep the current folder path only on refresh, never when a new root is selected.
+  const previousPath = preservePath ? Explorer.history.slice(1, Explorer.historyIndex + 1).map(n => n.name) : [];
   if (rootName) Explorer.androidRootName = rootName;
   const rootNode = buildAndroidTreeFromPayload(items, Explorer.androidRootName);
   Explorer.androidTreeItems = rootNode;
 
-  const prevDepth = Explorer.historyIndex;
   Explorer.history = [{ handle: rootNode, name: rootNode.name, isAndroidNode: true }];
-  if (prevDepth > 0) {
-    let cur = rootNode;
-    for (let i = 1; i <= prevDepth && i < Explorer.history.length; i++) {
-      const nextName = Explorer.history[i]?.name;
-      if (nextName && cur.childrenMap.has(nextName)) {
-        cur = cur.childrenMap.get(nextName);
-        Explorer.history.push({ handle: cur, name: cur.name, isAndroidNode: true });
-      }
-    }
+  let current = rootNode;
+  for (const folderName of previousPath) {
+    const next = current.childrenMap.get(folderName);
+    if (!next) break;
+    current = next;
+    Explorer.history.push({ handle: current, name: current.name, isAndroidNode: true });
   }
   Explorer.historyIndex = Explorer.history.length - 1;
   updateExplorerNavButtons();
 
   const currentNode = Explorer.history[Explorer.historyIndex];
   const pathParts = Explorer.history.slice(0, Explorer.historyIndex + 1).map(n => n.name);
-  expPathLabel.textContent = pathParts.join(" \\ ");
+  expPathLabel.textContent = pathParts.join(" \\");
   expPathLabel.title = expPathLabel.textContent;
   renderAndroidDirectoryNode(currentNode.handle);
 }
@@ -1025,7 +1030,7 @@ window.onAndroidFolderSelected = function(payload, folderName = null) {
 };
 
 window.onAndroidFolderRefreshed = function(payload, folderName = null) {
-  applyAndroidFolderItems(payload, folderName || Explorer.androidRootName);
+  applyAndroidFolderItems(payload, folderName || Explorer.androidRootName, true);
 };
 
 window.onAndroidFolderError = function(msg) {
@@ -1258,6 +1263,22 @@ async function refreshExplorerDirectory(askPermissionIfNeeded = true) {
   renderExplorerEntries();
 }
 
+function isAndroidExplorerNode(item) {
+  return Boolean(item && item.childrenMap instanceof Map);
+}
+
+function getExplorerDirectoryNode(item) {
+  // Android/SMB tree nodes are the directory handles themselves; browser nodes use FileSystemHandle.
+  return isAndroidExplorerNode(item) ? item : item?.handle;
+}
+
+async function getExplorerFile(item) {
+  if (!item || item.kind !== "file") return null;
+  if (typeof item.getFile === "function") return await item.getFile();
+  if (item.handle && typeof item.handle.getFile === "function") return await item.handle.getFile();
+  return null;
+}
+
 function renderExplorerEntries() {
   expItemsList.innerHTML = "";
   if (Explorer.entries.length === 0) {
@@ -1289,11 +1310,13 @@ function renderExplorerEntries() {
       Explorer.selectedIndex = idx;
       if (item.kind === "directory") {
         Explorer.history = Explorer.history.slice(0, Explorer.historyIndex + 1);
-        Explorer.history.push({ handle: item.handle, name: item.name, isAndroidNode: Boolean(item.childrenMap) });
+        const dirNode = getExplorerDirectoryNode(item);
+        Explorer.history.push({ handle: dirNode, name: item.name, isAndroidNode: isAndroidExplorerNode(item) });
         Explorer.historyIndex++;
         await refreshExplorerDirectory(true);
       } else {
-        const fileObj = await item.handle.getFile();
+        const fileObj = await getExplorerFile(item);
+        if (!fileObj) return;
         if (App.overlayMode && App.segments.length > 0 && !App.overlayFileName) {
           const unpacked = await unpackValidFiles([fileObj]);
           if (unpacked.length > 0) {
@@ -1312,7 +1335,7 @@ function renderExplorerEntries() {
 async function getSelectedExplorerFileObj() {
   const selected = Explorer.entries[Explorer.selectedIndex];
   if (!selected || selected.kind !== "file") return null;
-  return await selected.handle.getFile();
+  return await getExplorerFile(selected);
 }
 
 async function handleExplorerOverlayBaseClick() {
@@ -1357,13 +1380,14 @@ async function handleExplorerSingleOrZipClick() {
   if (selected) {
     if (selected.kind === "directory") {
       Explorer.history = Explorer.history.slice(0, Explorer.historyIndex + 1);
-      Explorer.history.push({ handle: selected.handle, name: selected.name, isAndroidNode: Boolean(selected.childrenMap) });
+      const dirNode = getExplorerDirectoryNode(selected);
+      Explorer.history.push({ handle: dirNode, name: selected.name, isAndroidNode: isAndroidExplorerNode(selected) });
       Explorer.historyIndex++;
       await refreshExplorerDirectory(true);
       return;
     }
-    const fileObj = await selected.handle.getFile();
-    await handleFileList([fileObj]);
+    const fileObj = await getExplorerFile(selected);
+    if (fileObj) await handleFileList([fileObj]);
     return;
   }
 
@@ -1383,6 +1407,18 @@ function collectAndroidFilesRecursively(node, outFiles) {
   }
 }
 
+async function collectBrowserFilesRecursively(directoryHandle, outFiles) {
+  const validExts = ["plt", "hpgl", "hpg", "zip"];
+  for await (const [name, handle] of directoryHandle.entries()) {
+    if (handle.kind === "directory") {
+      await collectBrowserFilesRecursively(handle, outFiles);
+    } else if (handle.kind === "file") {
+      const ext = name.split(".").pop().toLowerCase();
+      if (validExts.includes(ext)) outFiles.push(await handle.getFile());
+    }
+  }
+}
+
 async function handleExplorerLoadFolderClick() {
   const currentNode = Explorer.history[Explorer.historyIndex];
   if (!currentNode || !currentNode.handle) {
@@ -1397,7 +1433,7 @@ async function handleExplorerLoadFolderClick() {
 
   if (currentNode.isAndroidNode) {
     const selected = Explorer.entries[Explorer.selectedIndex];
-    const targetNode = (selected && selected.kind === "directory") ? selected.handle : currentNode.handle;
+    const targetNode = (selected && selected.kind === "directory") ? getExplorerDirectoryNode(selected) : currentNode.handle;
     const rawEntries = [];
     collectAndroidFilesRecursively(targetNode, rawEntries);
     const fileObjs = await Promise.all(rawEntries.map(f => f.getFile()));
@@ -1410,19 +1446,11 @@ async function handleExplorerLoadFolderClick() {
   }
 
   const selected = Explorer.entries[Explorer.selectedIndex];
-  const targetDirHandle = (selected && selected.kind === "directory") ? selected.handle : currentNode.handle;
+  const targetDirHandle = (selected && selected.kind === "directory") ? getExplorerDirectoryNode(selected) : currentNode.handle;
   await ensureDirAccess(targetDirHandle);
 
-  const validExts = ["plt", "hpgl", "hpg", "zip"];
   const collectedFiles = [];
-  for await (const [name, handle] of targetDirHandle.entries()) {
-    if (handle.kind === "file") {
-      const ext = name.split(".").pop().toLowerCase();
-      if (validExts.includes(ext)) {
-        collectedFiles.push(await handle.getFile());
-      }
-    }
-  }
+  await collectBrowserFilesRecursively(targetDirHandle, collectedFiles);
 
   if (collectedFiles.length === 0) {
     alert(`No .PLT or .ZIP files found inside "${targetDirHandle.name}".`);

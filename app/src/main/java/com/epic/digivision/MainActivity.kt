@@ -228,6 +228,11 @@ class MainActivity : AppCompatActivity() {
             if (name.isBlank() || name.startsWith(".")) continue
             val rel = if (relative.isEmpty()) name else "$relative/$name"
             if (child.isDirectory) {
+                out.put(JSONObject().apply {
+                    put("name", name)
+                    put("relativePath", rel)
+                    put("kind", "directory")
+                })
                 collectSmbFiles(child, rel, out, context)
             } else if (isSupportedPatternFile(name)) {
                 val token = UUID.randomUUID().toString()
@@ -714,6 +719,11 @@ class MainActivity : AppCompatActivity() {
             val relPath = if (currentPath.isEmpty()) childName else "$currentPath/$childName"
 
             if (child.isDirectory) {
+                outArray.put(JSONObject().apply {
+                    put("name", childName)
+                    put("relativePath", relPath)
+                    put("kind", "directory")
+                })
                 collectLocalFilesRecursively(child, relPath, outArray)
             } else if (child.isFile && isSupportedPatternFile(childName)) {
                 val obj = JSONObject().apply {
@@ -850,6 +860,11 @@ class MainActivity : AppCompatActivity() {
             val relativePath = if (currentPath.isEmpty()) entryName else "$currentPath/$entryName"
 
             if (entry.isDirectory) {
+                outArray.put(JSONObject().apply {
+                    put("name", entryName)
+                    put("relativePath", relativePath)
+                    put("kind", "directory")
+                })
                 collectFileMetadataRecursively(entry, relativePath, outArray)
             } else if (entry.isFile && isSupportedPatternFile(entryName)) {
                 val fileObj = JSONObject().apply {
@@ -903,6 +918,28 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     showExplorerPopupChooser("folder")
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun readFileBase64(uriString: String): String {
+            return try {
+                val bytes = if (uriString.startsWith("smbfile://")) {
+                    val token = uriString.removePrefix("smbfile://")
+                    val remote = smbFiles[token] ?: return ""
+                    val context = smbContext ?: return ""
+                    SmbFileInputStream(SmbFile(remote, context)).use { it.readBytes() }
+                } else {
+                    val uri = Uri.parse(uriString)
+                    if (uri.scheme == "file" && uri.path != null) {
+                        File(uri.path!!).readBytes()
+                    } else {
+                        contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return ""
+                    }
+                }
+                android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            } catch (_: Exception) {
+                ""
             }
         }
 
