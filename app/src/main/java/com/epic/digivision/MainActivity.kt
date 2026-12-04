@@ -222,12 +222,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun collectSmbFiles(directory: SmbFile, relative: String, out: JSONArray, context: CIFSContext) {
+        // Keep the listing on the authenticated CIFS context and normalize names returned by
+        // different Windows/Samba servers (some expose a trailing slash or an SMB ;version suffix).
         val children = directory.listFiles()
         for (child in children) {
-            val name = child.name.trimEnd('/')
-            if (name.isBlank() || name.startsWith(".")) continue
+            val rawName = child.name.trim().trimEnd('/')
+            if (rawName.isBlank() || rawName == "." || rawName == ".." || rawName.startsWith(".")) continue
+            val name = rawName.substringAfterLast('/')
+            if (name.isBlank()) continue
             val rel = if (relative.isEmpty()) name else "$relative/$name"
-            if (child.isDirectory) {
+            val isDir = try { child.isDirectory || child.name.endsWith("/") } catch (_: Exception) { child.name.endsWith("/") }
+            if (isDir) {
                 out.put(JSONObject().apply {
                     put("name", name)
                     put("relativePath", rel)
@@ -238,8 +243,8 @@ class MainActivity : AppCompatActivity() {
                 val token = UUID.randomUUID().toString()
                 smbFiles[token] = child.toString()
                 out.put(JSONObject().apply {
-                    put("name", name)
-                    put("relativePath", rel)
+                    put("name", name.substringBeforeLast(';'))
+                    put("relativePath", rel.substringBeforeLast(';'))
                     put("uri", "smbfile://$token")
                 })
             }
@@ -255,11 +260,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isSupportedPatternFile(name: String): Boolean {
-        val lower = name.lowercase()
-        return lower.endsWith(".plt") ||
-            lower.endsWith(".hpgl") ||
-            lower.endsWith(".hpg") ||
-            lower.endsWith(".zip")
+        // Windows/Samba servers may return names with padding or an SMB version suffix (e.g. ;1).
+        val normalized = name.trim().substringBeforeLast(';').trimEnd('.').lowercase()
+        return normalized.endsWith(".plt") ||
+            normalized.endsWith(".hpgl") ||
+            normalized.endsWith(".hpg") ||
+            normalized.endsWith(".zip")
     }
 
     /**
