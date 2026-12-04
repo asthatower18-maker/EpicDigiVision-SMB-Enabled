@@ -1,0 +1,3402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>DigiVision</title>
+<style>
+  :root {
+    --bg-toolbar: #1e1e24;
+    --btn-bg: #2d2d36;
+    --btn-hover: #3e3e4a;
+    --btn-focus: #00a8ff;
+    --text-main: #f0f0f5;
+    --accent: #00a8ff;
+    --danger: #ff4757;
+    --success: #2ed573;
+    --explorer-width: 310px;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    background: #121212;
+    color: var(--text-main);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Toolbar - Designed for both Mouse & Android TV D-Pad */
+  #toolbar {
+    background: var(--bg-toolbar);
+    padding: 6px 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    border-bottom: 1px solid #333;
+    z-index: 10;
+    transition: transform 0.2s ease;
+  }
+
+  body.fullscreen-mode #toolbar,
+  body.fullscreen-mode #statusbar,
+  body.fullscreen-mode #fileBar,
+  body.fullscreen-mode #overlayBar,
+  body.fullscreen-mode #explorerPanel {
+    display: none !important;
+  }
+
+  /* Quick File Selector Bar */
+  #fileBar {
+    display: none;
+    background: #18181d;
+    padding: 5px 8px;
+    gap: 5px;
+    align-items: center;
+    overflow-x: auto;
+    border-bottom: 1px solid #333;
+    z-index: 9;
+    white-space: nowrap;
+  }
+
+  #fileBar.has-files {
+    display: flex;
+  }
+
+  /* Overlay Comparison Strip */
+  #overlayBar {
+    display: none;
+    background: #141c26;
+    padding: 5px 10px;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    border-bottom: 1px solid #294666;
+    z-index: 9;
+    font-size: 12px;
+  }
+
+  #overlayBar.active {
+    display: flex;
+  }
+
+  .legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #1f2a38;
+    border: 1px solid #365273;
+  }
+
+  .swatch {
+    width: 12px;
+    height: 4px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  button.highlight-blue-btn {
+    background: #0066b3;
+    border: 1px solid #00a8ff;
+    color: #fff;
+    font-weight: 700;
+  }
+
+  button.highlight-blue-btn:hover {
+    background: #007acc;
+  }
+
+  #fileBar::-webkit-scrollbar,
+  #fsFileBar::-webkit-scrollbar {
+    height: 5px;
+  }
+
+  #fileBar::-webkit-scrollbar-thumb,
+  #fsFileBar::-webkit-scrollbar-thumb {
+    background: #444;
+    border-radius: 3px;
+  }
+
+  .file-chip-btn {
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    background: #282832;
+    border: 1px solid #444;
+    color: #ddd;
+    flex-shrink: 0;
+  }
+
+  .file-chip-btn.active-file {
+    background: var(--accent);
+    color: #000;
+    border-color: #fff;
+    font-weight: 700;
+  }
+
+  button, input {
+    background: var(--btn-bg);
+    color: var(--text-main);
+    border: 2px solid transparent;
+    border-radius: 5px;
+    padding: 6px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  }
+
+  button.mini-btn {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  button:hover {
+    background: var(--btn-hover);
+  }
+
+  /* High-visibility focus ring for Android TV Remote D-Pad */
+  button:focus, input:focus {
+    border-color: var(--btn-focus);
+    background: #383846;
+    transform: scale(1.04);
+    box-shadow: 0 0 8px rgba(0, 168, 255, 0.5);
+  }
+
+  button:disabled, input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  button.active-toggle {
+    background: #005f99;
+    border-color: var(--accent);
+  }
+
+  button.locked-toggle {
+    background: #8b1e29;
+    border-color: var(--danger);
+  }
+
+  .sep {
+    width: 1px;
+    height: 22px;
+    background: #444;
+    margin: 0 2px;
+  }
+
+  .num-input {
+    width: 64px;
+    text-align: center;
+    padding: 6px 4px;
+    cursor: text;
+  }
+
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .control-label {
+    font-size: 12px;
+    color: #aaa;
+    margin-left: 2px;
+  }
+
+  /* Main Workspace Split (Left File Explorer + Canvas) */
+  #workspaceRow {
+    flex: 1;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Canvas Wrapper */
+  #canvasContainer {
+    flex: 1;
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+
+  /* Left-Side Built-in File Explorer Window (Swatch-Matched Charcoal Grey) */
+  #explorerPanel {
+    width: var(--explorer-width);
+    min-width: 240px;
+    max-width: 45vw;
+    height: 100%;
+    background: #505050;
+    color: #f4f4f6;
+    border-right: 2px solid #686868;
+    display: flex;
+    flex-direction: column;
+    z-index: 12;
+  }
+
+  #explorerPanel.collapsed {
+    display: none;
+  }
+
+  #explorerPanel button {
+    background: #3e3e3e;
+    color: #f4f4f6;
+    border: 1px solid #6e6e6e;
+  }
+
+  #explorerPanel button:hover:not(:disabled) {
+    background: #474747;
+    border-color: #888888;
+  }
+
+  #explorerPanel button:focus:not(:disabled) {
+    background: #365a7a;
+    color: #ffffff;
+    border-color: #00a8ff;
+    transform: none;
+    box-shadow: 0 0 0 2px rgba(0, 168, 255, 0.3);
+  }
+
+  #explorerPanel button.highlight-blue-btn {
+    background: #0066b3;
+    border: 1px solid #33aaff;
+    color: #ffffff;
+    font-weight: 700;
+  }
+
+  #explorerPanel button.highlight-blue-btn:hover:not(:disabled) {
+    background: #0077cc;
+  }
+
+  .exp-header {
+    background: #464646;
+    padding: 7px 10px;
+    border-bottom: 1px solid #646464;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffffff;
+  }
+
+  .exp-actions {
+    padding: 6px 8px;
+    background: #4a4a4a;
+    border-bottom: 1px solid #646464;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .exp-actions button {
+    padding: 4px 7px;
+    font-size: 11px;
+    border-width: 1px;
+  }
+
+  .exp-path-bar {
+    padding: 5px 9px;
+    background: #424242;
+    border-bottom: 1px solid #606060;
+    font-size: 11.5px;
+    color: #d8ecff;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: Consolas, 'Courier New', monospace;
+  }
+
+  #expListContainer {
+    flex: 1;
+    overflow-y: auto;
+    background: #505050;
+    color: #f4f4f6;
+    padding: 4px 0;
+  }
+
+  #expListContainer::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  #expListContainer::-webkit-scrollbar-thumb {
+    background: #777777;
+    border-radius: 4px;
+  }
+
+  .exp-col-header {
+    padding: 4px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #e0e0e4;
+    border-bottom: 1px solid #636363;
+    background: #484848;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .exp-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: 13px;
+    color: #f4f4f6;
+    cursor: pointer;
+    border-bottom: 1px solid #5d5d5d;
+  }
+
+  .exp-item:hover {
+    background: #5d5d5d;
+  }
+
+  .exp-item.selected {
+    background: #2f5d84;
+    color: #ffffff;
+    font-weight: 600;
+    outline: 1px solid #66beff;
+  }
+
+  .exp-icon {
+    width: 18px;
+    text-align: center;
+    flex-shrink: 0;
+    font-size: 15px;
+  }
+
+  .exp-name {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .exp-empty-box {
+    padding: 20px 14px;
+    text-align: center;
+    color: #e6e6ea;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .exp-empty-box button {
+    margin-top: 10px;
+    background: #0066b3;
+    color: #fff;
+    border: 1px solid #33aaff;
+    padding: 7px 14px;
+    font-size: 12.5px;
+  }
+
+  /* Dedicated True-Scale Print Canvas (Hidden on Screen) */
+  #printCanvas {
+    display: none;
+  }
+
+  /* Status Bar */
+  #statusbar {
+    background: var(--bg-toolbar);
+    color: #bbb;
+    font-size: 12px;
+    padding: 4px 12px;
+    border-top: 1px solid #333;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  /* Drop Overlay */
+  #dropOverlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 168, 255, 0.2);
+    border: 4px dashed var(--accent);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: bold;
+    color: #fff;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  /* Fullscreen Floating Controls for TV/Touch/Mouse */
+  #fsOverlayBar {
+    display: none;
+    position: fixed;
+    top: 28px;
+    right: 12px;
+    z-index: 30;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    max-width: calc(100vw - 44px);
+  }
+
+  .fs-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+  }
+
+  #fsFileBar {
+    display: none;
+    gap: 5px;
+    overflow-x: auto;
+    max-width: calc(100vw - 44px);
+    background: rgba(24, 24, 29, 0.88);
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid #444;
+  }
+
+  #fsFileBar.has-files {
+    display: flex;
+  }
+
+  #fsOverlayBar button {
+    background: rgba(30, 30, 36, 0.88);
+    border: 2px solid var(--accent);
+    padding: 6px 11px;
+  }
+
+  #fsOverlayBar button.file-chip-btn {
+    padding: 4px 9px;
+    border: 1px solid #555;
+  }
+
+  #fsOverlayBar button.file-chip-btn.active-file {
+    background: var(--accent);
+    color: #000;
+    border-color: #fff;
+  }
+
+  #fsOverlayBar button.active-toggle {
+    background: #005f99;
+  }
+
+  /* When full-screen buttons are hidden, hide everything except the restore button */
+  body.fullscreen-mode.fs-buttons-hidden #fsOverlayBar .fs-row > button:not(#fsBtnToggleBtns),
+  body.fullscreen-mode.fs-buttons-hidden #fsFileBar {
+    display: none !important;
+  }
+
+  body.fullscreen-mode.fs-buttons-hidden #fsOverlayBar {
+    top: 10px;
+    right: 10px;
+  }
+
+  body.fullscreen-mode #fsOverlayBar {
+    display: flex;
+  }
+
+  /* Custom Modal for Lock Password & Fullscreen Zoom */
+  #modalOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    z-index: 50;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #modalBox {
+    background: #25252e;
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    padding: 20px;
+    width: 340px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+  }
+
+  #modalBox h3 {
+    margin: 0 0 12px 0;
+    font-size: 16px;
+  }
+
+  #modalPwdInput,
+  #modalFsZoomInput {
+    width: 100%;
+    font-size: 16px;
+    margin-bottom: 12px;
+    text-align: center;
+    cursor: text;
+  }
+
+  #modalFsZoomRow {
+    display: none;
+    margin-bottom: 12px;
+  }
+
+  #modalFsZoomLabel {
+    display: block;
+    font-size: 12px;
+    color: #ccc;
+    margin-bottom: 6px;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+  }
+
+  /* Print Styles - Preserve True Physical Scale Without Stretching to Page Width */
+  @media print {
+    @page {
+      size: auto;
+      margin: 6mm;
+    }
+    #toolbar, #fileBar, #overlayBar, #statusbar, #fsOverlayBar, #modalOverlay, #dropOverlay, #workspaceRow {
+      display: none !important;
+    }
+    body, html {
+      background: #ffffff !important;
+      color: #000000 !important;
+      height: auto !important;
+      width: auto !important;
+      overflow: visible !important;
+      display: block !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    #printCanvas {
+      display: block !important;
+      background: #ffffff !important;
+      max-width: none !important;
+      max-height: none !important;
+    }
+  }
+
+  /* Auto-compact UI for 55"-65" 2K/4K Android TVs */
+  @media screen and (min-width: 900px) and (-webkit-min-device-pixel-ratio: 1.5) {
+    :root { --explorer-width: 265px; }
+    #toolbar { padding: 3px 6px; gap: 3px; }
+    button, input { padding: 3px 6px; font-size: 10.5px; border-width: 1.5px; border-radius: 4px; }
+    .num-input { width: 48px; padding: 3px 2px; }
+    .control-label { font-size: 10px; }
+    .sep { height: 16px; margin: 0 1px; }
+    #fileBar, #fsFileBar { padding: 3px 6px; gap: 4px; }
+    .file-chip-btn { padding: 2px 7px; font-size: 10px; }
+    #fsOverlayBar { top: 18px; right: 8px; gap: 4px; }
+    #fsOverlayBar button { padding: 3px 7px; font-size: 10.5px; }
+    #statusbar { font-size: 10px; padding: 2px 8px; }
+    .exp-item { padding: 4px 8px; font-size: 11px; }
+    .exp-actions button { padding: 3px 5px; font-size: 10px; }
+  }
+</style>
+<script src="./jszip.min.js"></script>
+</head>
+<body>
+
+  <!-- Hidden File, Overlay & Folder Inputs -->
+  <input type="file" id="fileInput" accept=".plt,.hpgl,.hpg,.zip" multiple style="display:none">
+  <input type="file" id="overlayFileInput" accept=".plt,.hpgl,.hpg,.zip" multiple style="display:none">
+  <input type="file" id="overlaySecondInput" accept=".plt,.hpgl,.hpg,.zip" style="display:none">
+  <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none">
+
+  <!-- Main Toolbar -->
+  <div id="toolbar">
+    <button id="btnOpen" tabindex="1" title="Open PLT or ZIP Files (Ctrl+O)">Open Files</button>
+    <button id="btnOpenFolder" tabindex="2" title="Open Folder with PLT/ZIP Files (Ctrl+Shift+O)">Open Folder</button>
+    <button id="btnToggleExplorer" tabindex="2" class="active-toggle" title="Show/Hide Left-Side File Explorer (E)">Explorer</button>
+    <button id="btnPrev" tabindex="3" title="Previous File (PgUp)">&lt; Prev</button>
+    <button id="btnNext" tabindex="4" title="Next File (PgDn)">Next &gt;</button>
+
+    <div class="sep"></div>
+
+    <!-- Zoom Control -->
+    <div class="control-group">
+      <button id="btnZoomOut" tabindex="5" title="Zoom Out (-)">-</button>
+      <input type="text" id="zoomInput" class="num-input" tabindex="6" value="77.00" title="Custom Zoom %">
+      <span class="control-label">Zoom %</span>
+      <button id="btnZoomIn" tabindex="7" title="Zoom In (+)">+</button>
+      <button id="btnSetZoom" tabindex="8">Set</button>
+    </div>
+
+    <div class="sep"></div>
+
+    <!-- Width Adjust Control -->
+    <div class="control-group">
+      <button id="btnWidthDec" tabindex="9" title="Decrease Width (Shift+[)">W-</button>
+      <input type="text" id="widthInput" class="num-input" tabindex="10" value="100.0" title="Width Scale %">
+      <span class="control-label">Width %</span>
+      <button id="btnWidthInc" tabindex="11" title="Increase Width (Shift+])">W+</button>
+      <button id="btnSetWidth" tabindex="12">Set</button>
+    </div>
+
+    <div class="sep"></div>
+
+    <!-- Length/Height Adjust Control -->
+    <div class="control-group">
+      <button id="btnLengthDec" tabindex="13" title="Decrease Length ([)">L-</button>
+      <input type="text" id="lengthInput" class="num-input" tabindex="14" value="100.0" title="Length Scale %">
+      <span class="control-label">Length %</span>
+      <button id="btnLengthInc" tabindex="15" title="Increase Length (])">L+</button>
+      <button id="btnSetLength" tabindex="16">Set</button>
+    </div>
+
+    <div class="sep"></div>
+    <button id="btnResetScale" tabindex="17" title="Reset Scale/Aspect Ratio">Reset 100%</button>
+    <button id="btnZoomLock" tabindex="18" title="Lock/Unlock Adjustments (Ctrl+L)">Lock Adjust</button>
+    <div class="sep"></div>
+    <button id="btnTheme" tabindex="19" title="Cycle Theme (T)">BG: Black / White</button>
+    <button id="btnThickness" tabindex="20" title="Cycle Line Thickness (L)">Line: 1px</button>
+    <button id="btnRot90" tabindex="21" title="Rotate 90° CW (R)">Rotate 90°</button>
+    <button id="btnRot180" tabindex="22" title="Rotate 180° (Shift+R)">Rotate 180°</button>
+    <div class="sep"></div>
+    <button id="btnRuler" tabindex="23" title="Cycle Ruler: Off / Inch / CM (U)">Ruler: Off</button>
+    <div class="control-group">
+      <button id="btnMeasure" tabindex="24" title="Toggle Measure Tool (M)">Measure</button>
+      <button id="btnMeasureMode" tabindex="25" title="Switch Measure Mode: Segment vs Point-to-Point">Mode: Seg</button>
+    </div>
+    <button id="btnOverlay2" tabindex="26" title="Open 2 Files to Overlay & Compare Corrections (C)">Overlay 2</button>
+    <button id="btnFullScr" tabindex="27" title="Full Screen (F11)">Full Screen</button>
+    <button id="btnPrint" tabindex="28" title="Print at True Physical Scale (Ctrl+P)">Print</button>
+  </div>
+
+  <!-- Quick File Selector Bar -->
+  <div id="fileBar"></div>
+
+  <!-- 2-File Overlay Comparison Legend & Controls -->
+  <div id="overlayBar">
+    <span class="legend-pill">
+      <span class="swatch" id="baseSwatch" style="background:#FFFFFF;"></span>
+      <span>Base (Fixed): <strong id="baseFileLabel">-</strong></span>
+    </span>
+    <span class="legend-pill">
+      <span class="swatch" id="overlaySwatch" style="background:#00A8FF;"></span>
+      <span>New / Correction (Blue): <strong id="overlayFileLabel">Not selected yet</strong></span>
+    </span>
+    <button id="btnPickOverlayFile" class="mini-btn highlight-blue-btn" title="Select the 2nd (New / Blue) PLT File">Select 2nd (Blue) File</button>
+    <button id="btnOverlayDragMode" class="mini-btn active-toggle" title="Toggle Drag Target: Blue File Only vs Both Files">Drag: Blue Only</button>
+    <button id="btnResetBluePos" class="mini-btn" title="Reset Blue File Position to 0,0">Reset Blue Pos</button>
+    <button id="btnSwapOverlay" class="mini-btn" title="Swap Base and Blue Overlay Files">Swap Files</button>
+    <button id="btnExitOverlay" class="mini-btn" title="Exit 2-File Overlay Mode">Exit Overlay</button>
+  </div>
+
+  <!-- Main Workspace: Left File Explorer + Canvas -->
+  <div id="workspaceRow">
+    <!-- Left-Side Built-in File Explorer Window -->
+    <aside id="explorerPanel">
+      <div class="exp-header">
+        <span>File Picker Window</span>
+        <div style="display:flex; gap:4px;">
+          <button id="btnExpSetRoot" class="mini-btn highlight-blue-btn" title="Set Default Drive or Folder (Password Required)">Set Root Folder</button>
+          <button id="btnExpClose" class="mini-btn" title="Hide File Explorer Panel">✕</button>
+        </div>
+      </div>
+      <div class="exp-actions">
+        <button id="btnExpSingleZip" title="Open Selected Single File / ZIP (or pick from disk)">Single / ZIP</button>
+        <button id="btnExpUploadFolder" title="Load All PLT/ZIP Files in Current Folder into Queue">Load Folder</button>
+        <button id="btnExpBack" title="Go Back Folder" disabled>Back</button>
+        <button id="btnExpForward" title="Go Forward Folder" disabled>Forward</button>
+        <button id="btnExpRefresh" title="Refresh Current Folder for New Files">↻ Refresh</button>
+        <button id="btnExpOverlayBase" title="Load Selected File as Overlay 2 Base">Ov2 Base</button>
+        <button id="btnExpOverlayBlue" title="Load Selected File as Overlay 2 Blue Correction">Ov2 Blue</button>
+      </div>
+      <div class="exp-path-bar" id="expPathLabel" title="Current Folder Path">Root: Not set yet</div>
+      <div id="expListContainer">
+        <div class="exp-col-header">Name</div>
+        <div id="expItemsList"></div>
+      </div>
+    </aside>
+
+    <!-- Drawing Canvas -->
+    <div id="canvasContainer">
+      <canvas id="pltCanvas"></canvas>
+      <div id="dropOverlay">Drop .PLT / .HPGL / .ZIP Files or Folder Here</div>
+    </div>
+  </div>
+
+  <!-- Dedicated True-Scale Print Canvas -->
+  <canvas id="printCanvas"></canvas>
+
+  <!-- Floating Full Screen Controls -->
+  <div id="fsOverlayBar">
+    <div class="fs-row">
+      <button id="fsBtnToggleBtns" title="Hide or Show All Full Screen Buttons">Hide Btns</button>
+      <button id="fsBtnOpen" title="Open Files or ZIP (Ctrl+O)">Open Files</button>
+      <button id="fsBtnOverlay2" title="Open 2 Files to Overlay & Compare (C)">Overlay 2</button>
+      <button id="fsBtnOpenFolder" title="Open Folder (Ctrl+Shift+O)">Open Folder</button>
+      <button id="fsBtnPrev" title="Previous File (PgUp)">&lt; Prev</button>
+      <button id="fsBtnNext" title="Next File (PgDn)">Next &gt;</button>
+      <button id="fsBtnRot90" title="Rotate 90° CW (R)">Rotate 90°</button>
+      <button id="fsBtnRot180" title="Rotate 180° (Shift+R)">Rotate 180°</button>
+      <button id="fsBtnRuler" title="Cycle Ruler: Off / Inch / CM (U)">Ruler: Off</button>
+      <button id="btnSetFsZoom" title="Set & Lock Full Screen Zoom %">Set FS Zoom</button>
+      <button id="exitFsBtn">Exit Full Screen (Esc)</button>
+    </div>
+    <!-- Quick File Buttons inside Full Screen Mode -->
+    <div id="fsFileBar"></div>
+  </div>
+
+  <!-- Status Bar -->
+  <div id="statusbar">
+    <span id="statusText">DigiVision | Ready</span>
+    <span id="fileCounter">No files loaded</span>
+  </div>
+
+  <!-- Password Modal -->
+  <div id="modalOverlay">
+    <div id="modalBox">
+      <h3 id="modalTitle">Enter Password</h3>
+      <input type="password" id="modalPwdInput" placeholder="Password">
+      <div id="modalFsZoomRow">
+        <label id="modalFsZoomLabel" for="modalFsZoomInput">Full Screen Locked Zoom (%)</label>
+        <input type="text" id="modalFsZoomInput" placeholder="e.g., 65.00">
+      </div>
+      <div class="modal-actions">
+        <button id="modalOkBtn">Confirm</button>
+        <button id="modalCancelBtn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ==============================================================================
+// DigiVision - Android WebView + Grey Explorer, Refresh & Overlay 2 Picker
+// ==============================================================================
+const App = {
+  files: [],
+  currentIndex: -1,
+  fileName: "",
+  segments: [],
+  overlayMode: false,
+  overlayDragBlueOnly: true,
+  overlayFileName: "",
+  overlaySegments: [],
+  overlayMinX: 0, overlayMaxX: 0,
+  overlayMinY: 0, overlayMaxY: 0,
+  overlayOffsetX: 0,
+  overlayOffsetY: 0,
+  minX: 0, maxX: 1000,
+  minY: 0, maxY: 1000,
+  zoom: 1.0,
+  scaleX: 1.0,
+  scaleY: 1.0,
+  zoomLocked: false,
+  zoomPassword: "raba",
+  modalMode: "lock",
+  offsetX: 0,
+  offsetY: 0,
+  rotation: 0,
+  isPanning: false,
+  lastMouseX: 0,
+  lastMouseY: 0,
+  lastWheelFileTime: 0,
+  rulerUnit: "off",
+  fsButtonsHidden: false,
+  measureMode: false,
+  measureSubMode: "segment",
+  selectedSegmentIndices: [],
+  hoveredSegmentIndex: -1,
+  pointPairs: [],
+  pendingPoint1: null,
+  lastMeasureText: "",
+  fullScreenMode: false,
+  fullscreenZoomPct: 65,
+  themeMode: 1,
+  thicknessOptions: [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0],
+  thicknessIndex: 2,
+  penColors: {
+    1: "#000000",
+    2: "#E6194B",
+    3: "#3CB44B",
+    4: "#4363D8",
+    5: "#F58231",
+    6: "#911EB4",
+    7: "#42D4F4",
+    8: "#F032E6"
+  }
+};
+
+// Explorer state supporting both Browser File System Access API and AndroidBridge SAF payloads
+const Explorer = {
+  rootHandle: null,
+  history: [],
+  historyIndex: -1,
+  entries: [],
+  selectedIndex: -1,
+  androidTreeItems: null,
+  androidRootName: "Android Folder"
+};
+
+// DOM References
+const canvas = document.getElementById("pltCanvas");
+const ctx = canvas.getContext("2d");
+const printCanvas = document.getElementById("printCanvas");
+const printCtx = printCanvas.getContext("2d");
+const container = document.getElementById("canvasContainer");
+const fileInput = document.getElementById("fileInput");
+const overlayFileInput = document.getElementById("overlayFileInput");
+const overlaySecondInput = document.getElementById("overlaySecondInput");
+const folderInput = document.getElementById("folderInput");
+const fileBar = document.getElementById("fileBar");
+const overlayBar = document.getElementById("overlayBar");
+const fsFileBar = document.getElementById("fsFileBar");
+const btnOverlay2 = document.getElementById("btnOverlay2");
+const fsBtnOverlay2 = document.getElementById("fsBtnOverlay2");
+const btnPickOverlayFile = document.getElementById("btnPickOverlayFile");
+const btnOverlayDragMode = document.getElementById("btnOverlayDragMode");
+const btnResetBluePos = document.getElementById("btnResetBluePos");
+const btnSwapOverlay = document.getElementById("btnSwapOverlay");
+
+// Explorer DOM References
+const explorerPanel = document.getElementById("explorerPanel");
+const btnToggleExplorer = document.getElementById("btnToggleExplorer");
+const btnExpSetRoot = document.getElementById("btnExpSetRoot");
+const btnExpClose = document.getElementById("btnExpClose");
+const btnExpSingleZip = document.getElementById("btnExpSingleZip");
+const btnExpUploadFolder = document.getElementById("btnExpUploadFolder");
+const btnExpBack = document.getElementById("btnExpBack");
+const btnExpForward = document.getElementById("btnExpForward");
+const btnExpRefresh = document.getElementById("btnExpRefresh");
+const btnExpOverlayBase = document.getElementById("btnExpOverlayBase");
+const btnExpOverlayBlue = document.getElementById("btnExpOverlayBlue");
+const expPathLabel = document.getElementById("expPathLabel");
+const expItemsList = document.getElementById("expItemsList");
+
+const zoomInput = document.getElementById("zoomInput");
+const btnSetZoom = document.getElementById("btnSetZoom");
+const btnZoomIn = document.getElementById("btnZoomIn");
+const btnZoomOut = document.getElementById("btnZoomOut");
+
+const widthInput = document.getElementById("widthInput");
+const btnSetWidth = document.getElementById("btnSetWidth");
+const btnWidthInc = document.getElementById("btnWidthInc");
+const btnWidthDec = document.getElementById("btnWidthDec");
+
+const lengthInput = document.getElementById("lengthInput");
+const btnSetLength = document.getElementById("btnSetLength");
+const btnLengthInc = document.getElementById("btnLengthInc");
+const btnLengthDec = document.getElementById("btnLengthDec");
+
+const btnResetScale = document.getElementById("btnResetScale");
+const btnZoomLock = document.getElementById("btnZoomLock");
+const btnTheme = document.getElementById("btnTheme");
+const btnThickness = document.getElementById("btnThickness");
+const btnRuler = document.getElementById("btnRuler");
+const fsBtnRuler = document.getElementById("fsBtnRuler");
+const fsBtnToggleBtns = document.getElementById("fsBtnToggleBtns");
+const btnMeasure = document.getElementById("btnMeasure");
+const btnMeasureMode = document.getElementById("btnMeasureMode");
+const statusText = document.getElementById("statusText");
+const fileCounter = document.getElementById("fileCounter");
+const dropOverlay = document.getElementById("dropOverlay");
+
+// HPGL standard: 1016 units = 1 inch, 40 units = 1 mm, 400 units = 1 cm; CSS print reference = 96 px/in
+const PRINT_DPI = 96.0;
+const BASE_SCALE_1_TO_1 = PRINT_DPI / 1016.0;
+const HPGL_UNITS_PER_INCH = 1016.0;
+const HPGL_UNITS_PER_CM = 400.0;
+const HPGL_UNITS_PER_MM = 40.0;
+const RULER_SIZE = 24;
+
+const STORAGE_KEY_LOCKED_ZOOM = "digivision_locked_zoom_pct";
+const STORAGE_KEY_FS_ZOOM = "digivision_fullscreen_zoom_pct";
+const DEFAULT_STARTUP_ZOOM_PCT = 77.00;
+const DEFAULT_FULLSCREEN_ZOOM_PCT = 65.00;
+
+function hasAndroidBridge() {
+  return typeof window.AndroidBridge !== "undefined" && window.AndroidBridge !== null;
+}
+
+function buildAndroidTreeFromPayload(items, rootName = "Android Folder") {
+  const validExts = ["plt", "hpgl", "hpg", "zip"];
+  const root = { name: rootName, kind: "directory", childrenMap: new Map(), files: [] };
+
+  for (const item of Array.isArray(items) ? items : []) {
+    const rawPath = (item.relativePath || item.name || "").replace(/^\/+/, "");
+    const parts = rawPath.split("/").filter(Boolean);
+    if (parts.length === 0) continue;
+
+    let current = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const folderName = parts[i];
+      if (!current.childrenMap.has(folderName)) {
+        current.childrenMap.set(folderName, {
+          name: folderName,
+          kind: "directory",
+          childrenMap: new Map(),
+          files: []
+        });
+      }
+      current = current.childrenMap.get(folderName);
+    }
+
+    const fileName = parts[parts.length - 1];
+    const ext = fileName.split(".").pop().toLowerCase();
+    if (validExts.includes(ext)) {
+      current.files.push({
+        name: fileName,
+        kind: "file",
+        ext,
+        uri: item.uri || "",
+        getFile: async () => {
+          const text = (hasAndroidBridge() && typeof window.AndroidBridge.readFileText === "function" && item.uri)
+            ? window.AndroidBridge.readFileText(item.uri)
+            : "";
+          return new File([text], fileName, { type: "application/octet-stream" });
+        }
+      });
+    }
+  }
+
+  return root;
+}
+
+function renderAndroidDirectoryNode(node) {
+  const dirs = Array.from(node.childrenMap.values())
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  const files = node.files
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+
+  Explorer.entries = [...dirs, ...files];
+  Explorer.selectedIndex = -1;
+  renderExplorerEntries();
+}
+
+async function applyAndroidFolderItems(items, rootName = null) {
+  if (rootName) Explorer.androidRootName = rootName;
+  const rootNode = buildAndroidTreeFromPayload(items, Explorer.androidRootName);
+  Explorer.androidTreeItems = rootNode;
+
+  const prevDepth = Explorer.historyIndex;
+  Explorer.history = [{ handle: rootNode, name: rootNode.name, isAndroidNode: true }];
+  if (prevDepth > 0) {
+    let cur = rootNode;
+    for (let i = 1; i <= prevDepth && i < Explorer.history.length; i++) {
+      const nextName = Explorer.history[i]?.name;
+      if (nextName && cur.childrenMap.has(nextName)) {
+        cur = cur.childrenMap.get(nextName);
+        Explorer.history.push({ handle: cur, name: cur.name, isAndroidNode: true });
+      }
+    }
+  }
+  Explorer.historyIndex = Explorer.history.length - 1;
+  updateExplorerNavButtons();
+
+  const currentNode = Explorer.history[Explorer.historyIndex];
+  const pathParts = Explorer.history.slice(0, Explorer.historyIndex + 1).map(n => n.name);
+  expPathLabel.textContent = pathParts.join(" \\ ");
+  expPathLabel.title = expPathLabel.textContent;
+  renderAndroidDirectoryNode(currentNode.handle);
+}
+
+window.onAndroidFolderSelected = function(payload, folderName = null) {
+  applyAndroidFolderItems(payload, folderName || Explorer.androidRootName);
+};
+
+window.onAndroidFolderRefreshed = function(payload, folderName = null) {
+  applyAndroidFolderItems(payload, folderName || Explorer.androidRootName);
+};
+
+window.onAndroidFolderError = function(msg) {
+  alert(msg || "Unable to access Android folder.");
+};
+
+// ==============================================================================
+// PERSISTENT FOLDER HANDLE STORAGE (IndexedDB) FOR BROWSER + ANDROID BRIDGE
+// ==============================================================================
+const IDB_NAME = "DigiVisionExplorerDB";
+const IDB_STORE = "handles";
+const ROOT_HANDLE_KEY = "default_root_dir";
+
+function openExplorerDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+        req.result.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveRootDirectoryHandle(dirHandle) {
+  try {
+    const db = await openExplorerDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(dirHandle, ROOT_HANDLE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn("Could not save directory handle:", err);
+  }
+}
+
+async function loadSavedRootDirectoryHandle() {
+  try {
+    const db = await openExplorerDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(ROOT_HANDLE_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+async function ensureDirAccess(dirHandle) {
+  if (!dirHandle) return false;
+  const opts = { mode: "read" };
+  try {
+    if (typeof dirHandle.queryPermission === "function") {
+      const q = await dirHandle.queryPermission(opts);
+      if (q === "granted") return true;
+    }
+    if (typeof dirHandle.requestPermission === "function") {
+      const r = await dirHandle.requestPermission(opts);
+      if (r === "granted") return true;
+    }
+    return true;
+  } catch (_) {
+    return true;
+  }
+}
+
+async function pickAndSetDefaultRootFolderConfirmed() {
+  if (hasAndroidBridge() && typeof window.AndroidBridge.openFolder === "function") {
+    window.AndroidBridge.openFolder();
+    return;
+  }
+
+  if (!window.showDirectoryPicker) {
+    folderInput.value = "";
+    folderInput.click();
+    return;
+  }
+
+  try {
+    const dirHandle = await window.showDirectoryPicker({ id: "digivision_root", mode: "read" });
+    Explorer.rootHandle = dirHandle;
+    await saveRootDirectoryHandle(dirHandle);
+    Explorer.history = [{ handle: dirHandle, name: dirHandle.name }];
+    Explorer.historyIndex = 0;
+    await refreshExplorerDirectory(true);
+  } catch (err) {
+    if (err.name !== "AbortError") {
+      alert("Folder selection failed: " + err.message);
+    }
+  }
+}
+
+function requestSetRootFolderWithPassword() {
+  openPasswordModal("setRootFolder");
+}
+
+async function initBuiltInExplorer() {
+  if (hasAndroidBridge()) {
+    if (typeof window.AndroidBridge.hasSavedFolder === "function" && window.AndroidBridge.hasSavedFolder()) {
+      expPathLabel.textContent = "Loading saved Android folder...";
+      if (typeof window.AndroidBridge.refreshFolder === "function") {
+        window.AndroidBridge.refreshFolder();
+        return;
+      }
+    }
+    renderExplorerEmptyState("No folder selected yet.<br>Use <strong>Set Root Folder</strong> (password protected) to pick a folder.");
+    return;
+  }
+
+  const savedHandle = await loadSavedRootDirectoryHandle();
+  if (!savedHandle) {
+    renderExplorerEmptyState("No default folder set yet.<br>Use <strong>Set Root Folder</strong> (password protected) to lock your default folder or drive.");
+    return;
+  }
+
+  Explorer.rootHandle = savedHandle;
+  Explorer.history = [{ handle: savedHandle, name: savedHandle.name }];
+  Explorer.historyIndex = 0;
+
+  await refreshExplorerDirectory(false);
+
+  const currentNode = Explorer.history[Explorer.historyIndex];
+  if (currentNode && currentNode.handle && typeof currentNode.handle.queryPermission === "function") {
+    try {
+      const state = await currentNode.handle.queryPermission({ mode: "read" });
+      if (state !== "granted") {
+        const autoGrantOnce = async () => {
+          document.removeEventListener("pointerdown", autoGrantOnce, true);
+          document.removeEventListener("keydown", autoGrantOnce, true);
+          await refreshExplorerDirectory(true);
+        };
+        document.addEventListener("pointerdown", autoGrantOnce, true);
+        document.addEventListener("keydown", autoGrantOnce, true);
+      }
+    } catch (_) {}
+  }
+}
+
+function renderExplorerEmptyState(msgHtml) {
+  expPathLabel.textContent = "Root: Not configured";
+  expItemsList.innerHTML = `
+    <div class="exp-empty-box">
+      ${msgHtml}
+      <br>
+      <button id="btnInlineSetRoot">Set Default Folder / Drive</button>
+    </div>
+  `;
+  document.getElementById("btnInlineSetRoot").addEventListener("click", requestSetRootFolderWithPassword);
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function updateExplorerNavButtons() {
+  btnExpBack.disabled = Explorer.historyIndex <= 0;
+  btnExpForward.disabled = Explorer.historyIndex < 0 || Explorer.historyIndex >= Explorer.history.length - 1;
+  const hasActiveFolder = Boolean(Explorer.history[Explorer.historyIndex] && Explorer.history[Explorer.historyIndex].handle);
+  const canAndroidRefresh = hasAndroidBridge() && typeof window.AndroidBridge.refreshFolder === "function";
+  btnExpRefresh.disabled = !(hasActiveFolder || canAndroidRefresh);
+}
+
+async function refreshExplorerDirectory(askPermissionIfNeeded = true) {
+  updateExplorerNavButtons();
+  const currentNode = Explorer.history[Explorer.historyIndex];
+
+  if (currentNode && currentNode.isAndroidNode) {
+    if (hasAndroidBridge() && typeof window.AndroidBridge.refreshFolder === "function") {
+      expPathLabel.textContent = "Refreshing folder...";
+      window.AndroidBridge.refreshFolder();
+      return;
+    }
+    const pathParts = Explorer.history.slice(0, Explorer.historyIndex + 1).map(n => n.name);
+    expPathLabel.textContent = pathParts.join(" \\ ");
+    renderAndroidDirectoryNode(currentNode.handle);
+    return;
+  }
+
+  if (!currentNode || !currentNode.handle) {
+    if (hasAndroidBridge() && typeof window.AndroidBridge.refreshFolder === "function") {
+      window.AndroidBridge.refreshFolder();
+    }
+    return;
+  }
+
+  if (askPermissionIfNeeded) {
+    await ensureDirAccess(currentNode.handle);
+  }
+
+  const pathParts = Explorer.history.slice(0, Explorer.historyIndex + 1).map(n => n.name);
+  expPathLabel.textContent = pathParts.join(" \\ ");
+  expPathLabel.title = expPathLabel.textContent;
+
+  const dirs = [];
+  const files = [];
+  const validExts = ["plt", "hpgl", "hpg", "zip"];
+
+  try {
+    for await (const [name, handle] of currentNode.handle.entries()) {
+      if (name.startsWith(".") || name === "$RECYCLE.BIN" || name === "System Volume Information") continue;
+      if (handle.kind === "directory") {
+        dirs.push({ name, kind: "directory", handle });
+      } else {
+        const ext = name.split(".").pop().toLowerCase();
+        if (validExts.includes(ext)) {
+          files.push({ name, kind: "file", ext, handle });
+        }
+      }
+    }
+  } catch (err) {
+    expItemsList.innerHTML = `<div class="exp-empty-box">Tap anywhere in the window to open <strong>${escapeHtml(currentNode.name)}</strong>.</div>`;
+    return;
+  }
+
+  dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+
+  Explorer.entries = [...dirs, ...files];
+  Explorer.selectedIndex = -1;
+  renderExplorerEntries();
+}
+
+function renderExplorerEntries() {
+  expItemsList.innerHTML = "";
+  if (Explorer.entries.length === 0) {
+    expItemsList.innerHTML = `<div class="exp-empty-box" style="color:#d6d6dc;">No folders or .PLT / .ZIP files in this directory.</div>`;
+    return;
+  }
+
+  Explorer.entries.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "exp-item" + (idx === Explorer.selectedIndex ? " selected" : "");
+    row.title = item.name;
+
+    let icon = "📄";
+    if (item.kind === "directory") icon = "📁";
+    else if (item.ext === "zip") icon = "🗜️";
+    else icon = "📐";
+
+    row.innerHTML = `
+      <span class="exp-icon">${icon}</span>
+      <span class="exp-name">${escapeHtml(item.name)}</span>
+    `;
+
+    row.addEventListener("click", () => {
+      Explorer.selectedIndex = idx;
+      renderExplorerEntries();
+    });
+
+    row.addEventListener("dblclick", async () => {
+      Explorer.selectedIndex = idx;
+      if (item.kind === "directory") {
+        Explorer.history = Explorer.history.slice(0, Explorer.historyIndex + 1);
+        Explorer.history.push({ handle: item.handle, name: item.name, isAndroidNode: Boolean(item.childrenMap) });
+        Explorer.historyIndex++;
+        await refreshExplorerDirectory(true);
+      } else {
+        const fileObj = await item.handle.getFile();
+        if (App.overlayMode && App.segments.length > 0 && !App.overlayFileName) {
+          const unpacked = await unpackValidFiles([fileObj]);
+          if (unpacked.length > 0) {
+            await setBlueOverlayFile(unpacked[0]);
+            return;
+          }
+        }
+        await handleFileList([fileObj]);
+      }
+    });
+
+    expItemsList.appendChild(row);
+  });
+}
+
+async function getSelectedExplorerFileObj() {
+  const selected = Explorer.entries[Explorer.selectedIndex];
+  if (!selected || selected.kind !== "file") return null;
+  return await selected.handle.getFile();
+}
+
+async function handleExplorerOverlayBaseClick() {
+  const fileObj = await getSelectedExplorerFileObj();
+  if (!fileObj) {
+    alert("Select a .PLT or .ZIP file in the File Picker Window first to set as Overlay 2 Base.");
+    return;
+  }
+  const unpacked = await unpackValidFiles([fileObj]);
+  if (unpacked.length === 0) return;
+  await applyBaseOnlyForOverlay(unpacked[0]);
+}
+
+async function handleExplorerOverlayBlueClick() {
+  const fileObj = await getSelectedExplorerFileObj();
+  if (!fileObj) {
+    alert("Select a .PLT or .ZIP file in the File Picker Window first to set as Overlay 2 Blue file.");
+    return;
+  }
+  const unpacked = await unpackValidFiles([fileObj]);
+  if (unpacked.length === 0) return;
+
+  if (!App.overlayMode || App.segments.length === 0) {
+    if (App.segments.length > 0 && App.fileName) {
+      const baseBlob = new Blob(
+        [App.segments.map(s => `PU${Math.round(s.x1)},${Math.round(s.y1)};PD${Math.round(s.x2)},${Math.round(s.y2)};`).join("")],
+        { type: "text/plain" }
+      );
+      const baseFile = new File([baseBlob], App.fileName);
+      await applyOverlayPair(baseFile, unpacked[0]);
+      return;
+    }
+    await applyBaseOnlyForOverlay(unpacked[0]);
+    return;
+  }
+
+  await setBlueOverlayFile(unpacked[0]);
+}
+
+async function handleExplorerSingleOrZipClick() {
+  const selected = Explorer.entries[Explorer.selectedIndex];
+  if (selected) {
+    if (selected.kind === "directory") {
+      Explorer.history = Explorer.history.slice(0, Explorer.historyIndex + 1);
+      Explorer.history.push({ handle: selected.handle, name: selected.name, isAndroidNode: Boolean(selected.childrenMap) });
+      Explorer.historyIndex++;
+      await refreshExplorerDirectory(true);
+      return;
+    }
+    const fileObj = await selected.handle.getFile();
+    await handleFileList([fileObj]);
+    return;
+  }
+
+  fileInput.value = "";
+  fileInput.click();
+}
+
+function collectAndroidFilesRecursively(node, outFiles) {
+  if (!node) return;
+  if (Array.isArray(node.files)) {
+    outFiles.push(...node.files);
+  }
+  if (node.childrenMap) {
+    for (const child of node.childrenMap.values()) {
+      collectAndroidFilesRecursively(child, outFiles);
+    }
+  }
+}
+
+async function handleExplorerLoadFolderClick() {
+  const currentNode = Explorer.history[Explorer.historyIndex];
+  if (!currentNode || !currentNode.handle) {
+    if (hasAndroidBridge() && typeof window.AndroidBridge.openFolder === "function") {
+      window.AndroidBridge.openFolder();
+      return;
+    }
+    folderInput.value = "";
+    folderInput.click();
+    return;
+  }
+
+  if (currentNode.isAndroidNode) {
+    const selected = Explorer.entries[Explorer.selectedIndex];
+    const targetNode = (selected && selected.kind === "directory") ? selected.handle : currentNode.handle;
+    const rawEntries = [];
+    collectAndroidFilesRecursively(targetNode, rawEntries);
+    const fileObjs = await Promise.all(rawEntries.map(f => f.getFile()));
+    if (fileObjs.length === 0) {
+      alert(`No .PLT or .ZIP files found inside "${targetNode.name}".`);
+      return;
+    }
+    await handleFileList(fileObjs);
+    return;
+  }
+
+  const selected = Explorer.entries[Explorer.selectedIndex];
+  const targetDirHandle = (selected && selected.kind === "directory") ? selected.handle : currentNode.handle;
+  await ensureDirAccess(targetDirHandle);
+
+  const validExts = ["plt", "hpgl", "hpg", "zip"];
+  const collectedFiles = [];
+  for await (const [name, handle] of targetDirHandle.entries()) {
+    if (handle.kind === "file") {
+      const ext = name.split(".").pop().toLowerCase();
+      if (validExts.includes(ext)) {
+        collectedFiles.push(await handle.getFile());
+      }
+    }
+  }
+
+  if (collectedFiles.length === 0) {
+    alert(`No .PLT or .ZIP files found inside "${targetDirHandle.name}".`);
+    return;
+  }
+
+  await handleFileList(collectedFiles);
+}
+
+function toggleExplorerPanel(forceState = null) {
+  const shouldShow = (forceState !== null) ? forceState : explorerPanel.classList.contains("collapsed");
+  explorerPanel.classList.toggle("collapsed", !shouldShow);
+  btnToggleExplorer.classList.toggle("active-toggle", shouldShow);
+  resizeCanvas();
+  if (hasAnyDrawing()) {
+    centerDrawingAtCurrentZoom();
+    renderCanvas();
+  }
+}
+
+// ==============================================================================
+// CORE HELPERS & MEASUREMENT
+// ==============================================================================
+function hasAnyDrawing() {
+  return App.segments.length > 0 || (App.overlayMode && App.overlaySegments.length > 0);
+}
+
+function getMeasurePromptText() {
+  if (!App.measureMode) return "";
+  if (App.measureSubMode === "point") {
+    return App.pendingPoint1
+      ? " | [Pt-Pt: Click 2nd point...]"
+      : " | [Pt-Pt: Click 1st point...]";
+  }
+  return " | [Seg: Click line(s) to measure & combine]";
+}
+
+function clearMeasurementState(resetPrompt = false) {
+  App.selectedSegmentIndices = [];
+  App.hoveredSegmentIndex = -1;
+  App.pointPairs = [];
+  App.pendingPoint1 = null;
+  if (resetPrompt && App.measureMode) {
+    App.lastMeasureText = getMeasurePromptText();
+  } else if (!App.measureMode) {
+    App.lastMeasureText = "";
+  }
+}
+
+function getScaledDeltaUnits(x1, y1, x2, y2) {
+  return {
+    dx: (x2 - x1) * App.scaleX,
+    dy: (y2 - y1) * App.scaleY
+  };
+}
+
+function getLineMetrics(x1, y1, x2, y2) {
+  const { dx, dy } = getScaledDeltaUnits(x1, y1, x2, y2);
+  const distUnits = Math.hypot(dx, dy);
+  return {
+    distUnits,
+    cm: distUnits / HPGL_UNITS_PER_CM,
+    inch: distUnits / HPGL_UNITS_PER_INCH,
+    mm: distUnits / HPGL_UNITS_PER_MM,
+    dxCM: Math.abs(dx) / HPGL_UNITS_PER_CM,
+    dyCM: Math.abs(dy) / HPGL_UNITS_PER_CM
+  };
+}
+
+function refreshMeasurementSummary() {
+  if (App.measureSubMode === "point") {
+    if (App.pointPairs.length === 0) {
+      if (App.measureMode) App.lastMeasureText = getMeasurePromptText();
+      return;
+    }
+
+    let totalUnits = 0;
+    for (const pair of App.pointPairs) {
+      totalUnits += getLineMetrics(pair.p1.x, pair.p1.y, pair.p2.x, pair.p2.y).distUnits;
+    }
+    const totalCM = totalUnits / HPGL_UNITS_PER_CM;
+    const totalIn = totalUnits / HPGL_UNITS_PER_INCH;
+    const totalMM = totalUnits / HPGL_UNITS_PER_MM;
+
+    if (App.pointPairs.length === 1) {
+      const m = getLineMetrics(
+        App.pointPairs[0].p1.x, App.pointPairs[0].p1.y,
+        App.pointPairs[0].p2.x, App.pointPairs[0].p2.y
+      );
+      App.lastMeasureText = ` | Pt-Pt: ${m.cm.toFixed(2)} cm / ${m.inch.toFixed(2)} in / ${m.mm.toFixed(1)} mm (dX:${m.dxCM.toFixed(1)} dY:${m.dyCM.toFixed(1)} cm)`;
+    } else {
+      App.lastMeasureText = ` | Pt-Pt Combined (${App.pointPairs.length}): ${totalCM.toFixed(2)} cm / ${totalIn.toFixed(2)} in / ${totalMM.toFixed(1)} mm`;
+    }
+    return;
+  }
+
+  if (App.selectedSegmentIndices.length === 0) {
+    if (App.measureMode) App.lastMeasureText = getMeasurePromptText();
+    return;
+  }
+
+  let totalUnits = 0;
+  let validCount = 0;
+  for (const idx of App.selectedSegmentIndices) {
+    const seg = App.segments[idx];
+    if (!seg) continue;
+    totalUnits += getLineMetrics(seg.x1, seg.y1, seg.x2, seg.y2).distUnits;
+    validCount++;
+  }
+
+  if (validCount === 0) {
+    App.lastMeasureText = getMeasurePromptText();
+    return;
+  }
+
+  const totalCM = totalUnits / HPGL_UNITS_PER_CM;
+  const totalIn = totalUnits / HPGL_UNITS_PER_INCH;
+  const totalMM = totalUnits / HPGL_UNITS_PER_MM;
+
+  if (validCount === 1) {
+    const seg = App.segments[App.selectedSegmentIndices[0]];
+    const m = getLineMetrics(seg.x1, seg.y1, seg.x2, seg.y2);
+    App.lastMeasureText = ` | Line (1): ${m.cm.toFixed(2)} cm / ${m.inch.toFixed(2)} in / ${m.mm.toFixed(1)} mm (dX:${m.dxCM.toFixed(1)} dY:${m.dyCM.toFixed(1)} cm)`;
+  } else {
+    App.lastMeasureText = ` | Combined (${validCount} lines): ${totalCM.toFixed(2)} cm / ${totalIn.toFixed(2)} in / ${totalMM.toFixed(1)} mm`;
+  }
+}
+
+function pointToSegmentDistancePx(px, py, x1, y1, x2, y2) {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * vx + (py - y1) * vy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  const projX = x1 + t * vx;
+  const projY = y1 + t * vy;
+  return Math.hypot(px - projX, py - projY);
+}
+
+function findNearestSegmentAtScreen(sx, sy, maxDistPx = 8) {
+  const { cw, ch } = getLogicalCanvasSize();
+  let bestIdx = -1;
+  let bestDist = maxDistPx;
+
+  for (let i = 0; i < App.segments.length; i++) {
+    const seg = App.segments[i];
+    const p1 = worldToScreen(seg.x1, seg.y1);
+    const p2 = worldToScreen(seg.x2, seg.y2);
+
+    const minSX = Math.min(p1.x, p2.x) - maxDistPx;
+    const maxSX = Math.max(p1.x, p2.x) + maxDistPx;
+    const minSY = Math.min(p1.y, p2.y) - maxDistPx;
+    const maxSY = Math.max(p1.y, p2.y) + maxDistPx;
+    if (maxSX < 0 || minSX > cw || maxSY < 0 || minSY > ch) continue;
+    if (sx < minSX || sx > maxSX || sy < minSY || sy > maxSY) continue;
+
+    const d = pointToSegmentDistancePx(sx, sy, p1.x, p1.y, p2.x, p2.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function isRulerEnabled() {
+  return App.rulerUnit === "in" || App.rulerUnit === "cm";
+}
+
+function formatTwoDecimals(val) {
+  return Number(val).toFixed(2);
+}
+
+function clampPct(pct) {
+  return Math.max(0.01, Math.min(500000.0, Number(Number(pct).toFixed(2))));
+}
+
+function pctToZoom(pct) {
+  return (clampPct(pct) / 100.0) * BASE_SCALE_1_TO_1;
+}
+
+function getCurrentZoomPct() {
+  return Number(((App.zoom / BASE_SCALE_1_TO_1) * 100.0).toFixed(2));
+}
+
+function saveLockedZoomPct(pct) {
+  try {
+    localStorage.setItem(STORAGE_KEY_LOCKED_ZOOM, clampPct(pct).toFixed(2));
+  } catch (_) {}
+}
+
+function loadSavedLockedZoomPct() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_LOCKED_ZOOM);
+    if (raw !== null) {
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed) && parsed > 0) return clampPct(parsed);
+    }
+  } catch (_) {}
+  return DEFAULT_STARTUP_ZOOM_PCT;
+}
+
+function saveFullscreenZoomPct(pct) {
+  const clamped = clampPct(pct);
+  App.fullscreenZoomPct = clamped;
+  try {
+    localStorage.setItem(STORAGE_KEY_FS_ZOOM, clamped.toFixed(2));
+  } catch (_) {}
+}
+
+function loadSavedFullscreenZoomPct() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_FS_ZOOM);
+    if (raw !== null) {
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed) && parsed > 0) return clampPct(parsed);
+    }
+  } catch (_) {}
+  return DEFAULT_FULLSCREEN_ZOOM_PCT;
+}
+
+function syncZoomLockUI() {
+  const disabled = App.zoomLocked;
+  zoomInput.disabled = disabled;
+  btnSetZoom.disabled = disabled;
+  btnZoomIn.disabled = disabled;
+  btnZoomOut.disabled = disabled;
+
+  widthInput.disabled = disabled;
+  btnSetWidth.disabled = disabled;
+  btnWidthInc.disabled = disabled;
+  btnWidthDec.disabled = disabled;
+
+  lengthInput.disabled = disabled;
+  btnSetLength.disabled = disabled;
+  btnLengthInc.disabled = disabled;
+  btnLengthDec.disabled = disabled;
+
+  btnResetScale.disabled = disabled;
+
+  btnZoomLock.textContent = App.zoomLocked ? "[Adjust LOCKED]" : "Lock Adjust";
+  btnZoomLock.classList.toggle("locked-toggle", App.zoomLocked);
+}
+
+function setZoomAndLock(pct, shouldLock, saveToStorage = false) {
+  const clamped = clampPct(pct);
+  App.zoom = pctToZoom(clamped);
+  App.zoomLocked = Boolean(shouldLock);
+  syncZoomLockUI();
+
+  if (App.zoomLocked && saveToStorage) {
+    saveLockedZoomPct(clamped);
+  }
+
+  if (hasAnyDrawing()) {
+    centerDrawingAtCurrentZoom();
+  }
+  refreshMeasurementSummary();
+  updateStatus();
+  renderCanvas();
+}
+
+// ==============================================================================
+// CANVAS RESIZING
+// ==============================================================================
+function resizeCanvas() {
+  const rect = container.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(10, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(10, Math.floor(rect.height * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  renderCanvas();
+}
+
+window.addEventListener("resize", resizeCanvas);
+
+// ==============================================================================
+// QUICK FILE BUTTONS (Up to first "_" if present, else first 8 chars)
+// ==============================================================================
+function getShortFileName(filename) {
+  const baseName = filename.replace(/\.[^/.]+$/, "");
+  const cleanName = baseName || filename;
+  const underscoreIdx = cleanName.indexOf("_");
+  if (underscoreIdx !== -1) {
+    return cleanName.substring(0, underscoreIdx);
+  }
+  return cleanName.substring(0, 8);
+}
+
+function renderFileButtons() {
+  fileBar.innerHTML = "";
+  fsFileBar.innerHTML = "";
+
+  if (App.files.length === 0) {
+    fileBar.classList.remove("has-files");
+    fsFileBar.classList.remove("has-files");
+    resizeCanvas();
+    return;
+  }
+
+  fileBar.classList.add("has-files");
+  fsFileBar.classList.add("has-files");
+
+  App.files.forEach((file, idx) => {
+    const label = getShortFileName(file.name);
+
+    const btn = document.createElement("button");
+    btn.className = "file-chip-btn" + (idx === App.currentIndex ? " active-file" : "");
+    btn.textContent = label;
+    btn.title = `${idx + 1}. ${file.name}`;
+    btn.addEventListener("click", () => loadFileAtIndex(idx));
+    fileBar.appendChild(btn);
+
+    const fsBtn = document.createElement("button");
+    fsBtn.className = "file-chip-btn" + (idx === App.currentIndex ? " active-file" : "");
+    fsBtn.textContent = label;
+    fsBtn.title = `${idx + 1}. ${file.name}`;
+    fsBtn.addEventListener("click", () => loadFileAtIndex(idx));
+    fsFileBar.appendChild(fsBtn);
+  });
+
+  const activeMain = fileBar.querySelector(".active-file");
+  if (activeMain) activeMain.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+
+  const activeFs = fsFileBar.querySelector(".active-file");
+  if (activeFs) activeFs.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+
+  resizeCanvas();
+}
+
+function updateOverlayUI() {
+  overlayBar.classList.toggle("active", App.overlayMode);
+  btnOverlay2.classList.toggle("active-toggle", App.overlayMode);
+  fsBtnOverlay2.classList.toggle("active-toggle", App.overlayMode);
+
+  const theme = getThemeColors();
+  const baseSwatch = document.getElementById("baseSwatch");
+  const overlaySwatch = document.getElementById("overlaySwatch");
+  if (baseSwatch) {
+    baseSwatch.style.background = theme.override || App.penColors[1];
+  }
+  if (overlaySwatch) {
+    overlaySwatch.style.background = getOverlayLineColor();
+  }
+
+  const hasSecond = Boolean(App.overlayFileName && App.overlaySegments.length > 0);
+  document.getElementById("baseFileLabel").textContent = App.fileName || "-";
+  document.getElementById("overlayFileLabel").textContent = hasSecond
+    ? App.overlayFileName
+    : "Select from File Picker or 'Select 2nd (Blue) File' ->";
+
+  btnPickOverlayFile.textContent = hasSecond ? "Change Blue File" : "Select 2nd (Blue) File";
+  btnOverlayDragMode.textContent = App.overlayDragBlueOnly ? "Drag: Blue Only" : "Drag: Both";
+  btnOverlayDragMode.classList.toggle("active-toggle", App.overlayDragBlueOnly);
+  btnSwapOverlay.disabled = !hasSecond;
+  btnResetBluePos.disabled = !hasSecond;
+  resizeCanvas();
+}
+
+// ==============================================================================
+// FILE, ZIP & FOLDER LOADING + HPGL PARSER
+// ==============================================================================
+async function unpackValidFiles(fileList) {
+  const validExts = ["plt", "hpgl", "hpg"];
+  const validFiles = [];
+
+  for (const f of Array.from(fileList)) {
+    const ext = f.name.split('.').pop().toLowerCase();
+
+    if (ext === "zip") {
+      if (typeof JSZip === "undefined") {
+        alert("ZIP library failed to load. Ensure jszip.min.js is present in assets.");
+        continue;
+      }
+      try {
+        statusText.textContent = `DigiVision | Extracting ${f.name}...`;
+        const zip = await JSZip.loadAsync(f);
+        const zipEntries = Object.values(zip.files);
+
+        for (const entry of zipEntries) {
+          if (entry.dir) continue;
+          if (entry.name.includes("__MACOSX/") || entry.name.split("/").pop().startsWith("._")) continue;
+
+          const baseName = entry.name.split("/").pop();
+          const innerExt = baseName.split('.').pop().toLowerCase();
+          if (validExts.includes(innerExt)) {
+            const blob = await entry.async("blob");
+            const extractedFile = new File([blob], baseName, { type: "application/octet-stream" });
+            validFiles.push(extractedFile);
+          }
+        }
+      } catch (err) {
+        alert(`Failed to read ZIP file "${f.name}": ${err.message}`);
+      }
+    } else if (validExts.includes(ext)) {
+      validFiles.push(f);
+    }
+  }
+
+  validFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  return validFiles;
+}
+
+function readTextFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(e.target.result);
+    reader.onerror = () => reject(reader.error || new Error("Failed to read file"));
+    reader.readAsText(file);
+  });
+}
+
+async function applyBaseOnlyForOverlay(baseFile) {
+  try {
+    statusText.textContent = `DigiVision | Loading Base file: ${baseFile.name}...`;
+    const baseText = await readTextFile(baseFile);
+    const parsedBase = parseHPGLData(baseText);
+
+    App.overlayMode = true;
+    App.overlayDragBlueOnly = true;
+    App.overlayOffsetX = 0;
+    App.overlayOffsetY = 0;
+    App.files = [];
+    App.currentIndex = -1;
+    renderFileButtons();
+
+    App.fileName = baseFile.name;
+    App.segments = parsedBase.segments;
+    App.minX = parsedBase.minX;
+    App.maxX = parsedBase.maxX;
+    App.minY = parsedBase.minY;
+    App.maxY = parsedBase.maxY;
+
+    App.overlayFileName = "";
+    App.overlaySegments = [];
+    App.overlayMinX = 0;
+    App.overlayMaxX = 0;
+    App.overlayMinY = 0;
+    App.overlayMaxY = 0;
+
+    recomputeCombinedBounds();
+    App.rotation = 0;
+    clearMeasurementState(true);
+    updateOverlayUI();
+
+    if (App.zoomLocked) {
+      centerDrawingAtCurrentZoom();
+      updateStatus();
+      renderCanvas();
+    } else {
+      fitToScreen();
+    }
+  } catch (err) {
+    alert(`Failed to load base file: ${err.message}`);
+    updateStatus();
+  }
+}
+
+async function applyOverlayPair(baseFile, secondFile) {
+  try {
+    statusText.textContent = `DigiVision | Loading overlay: ${baseFile.name} + ${secondFile.name}...`;
+    const [baseText, secondText] = await Promise.all([
+      readTextFile(baseFile),
+      readTextFile(secondFile)
+    ]);
+
+    const parsedBase = parseHPGLData(baseText);
+    const parsedSecond = parseHPGLData(secondText);
+
+    App.overlayMode = true;
+    App.overlayDragBlueOnly = true;
+    App.overlayOffsetX = 0;
+    App.overlayOffsetY = 0;
+    App.files = [];
+    App.currentIndex = -1;
+    renderFileButtons();
+
+    App.fileName = baseFile.name;
+    App.segments = parsedBase.segments;
+    App.minX = parsedBase.minX;
+    App.maxX = parsedBase.maxX;
+    App.minY = parsedBase.minY;
+    App.maxY = parsedBase.maxY;
+
+    App.overlayFileName = secondFile.name;
+    App.overlaySegments = parsedSecond.segments;
+    App.overlayMinX = parsedSecond.minX;
+    App.overlayMaxX = parsedSecond.maxX;
+    App.overlayMinY = parsedSecond.minY;
+    App.overlayMaxY = parsedSecond.maxY;
+
+    recomputeCombinedBounds();
+    App.rotation = 0;
+    clearMeasurementState(true);
+    updateOverlayUI();
+
+    if (App.zoomLocked) {
+      centerDrawingAtCurrentZoom();
+      updateStatus();
+      renderCanvas();
+    } else {
+      fitToScreen();
+    }
+  } catch (err) {
+    alert(`Failed to load overlay files: ${err.message}`);
+    updateStatus();
+  }
+}
+
+async function setBlueOverlayFile(file) {
+  if (!App.overlayMode || App.segments.length === 0) {
+    alert("Please open a Base file first using Overlay 2.");
+    return;
+  }
+  const text = await readTextFile(file);
+  const parsed = parseHPGLData(text);
+  App.overlayFileName = file.name;
+  App.overlaySegments = parsed.segments;
+  App.overlayMinX = parsed.minX;
+  App.overlayMaxX = parsed.maxX;
+  App.overlayMinY = parsed.minY;
+  App.overlayMaxY = parsed.maxY;
+  App.overlayOffsetX = 0;
+  App.overlayOffsetY = 0;
+
+  recomputeCombinedBounds();
+  updateOverlayUI();
+  if (App.zoomLocked) {
+    centerDrawingAtCurrentZoom();
+    updateStatus();
+    renderCanvas();
+  } else {
+    fitToScreen();
+  }
+}
+
+function resetBlueOverlayPosition() {
+  App.overlayOffsetX = 0;
+  App.overlayOffsetY = 0;
+  updateStatus();
+  renderCanvas();
+}
+
+async function swapOverlayFiles() {
+  if (!App.overlayMode || !App.overlayFileName || !App.fileName) return;
+  const oldBaseSegs = App.segments;
+  const oldBaseName = App.fileName;
+  const oldBaseBounds = { minX: App.minX, maxX: App.maxX, minY: App.minY, maxY: App.maxY };
+
+  App.segments = App.overlaySegments;
+  App.fileName = App.overlayFileName;
+  App.minX = App.overlayMinX;
+  App.maxX = App.overlayMaxX;
+  App.minY = App.overlayMinY;
+  App.maxY = App.overlayMaxY;
+
+  App.overlaySegments = oldBaseSegs;
+  App.overlayFileName = oldBaseName;
+  App.overlayMinX = oldBaseBounds.minX;
+  App.overlayMaxX = oldBaseBounds.maxX;
+  App.overlayMinY = oldBaseBounds.minY;
+  App.overlayMaxY = oldBaseBounds.maxY;
+  App.overlayOffsetX = 0;
+  App.overlayOffsetY = 0;
+
+  recomputeCombinedBounds();
+  clearMeasurementState(true);
+  updateOverlayUI();
+  updateStatus();
+  renderCanvas();
+}
+
+function exitOverlayMode() {
+  if (!App.overlayMode) return;
+  App.overlayMode = false;
+  App.overlayFileName = "";
+  App.overlaySegments = [];
+  App.overlayOffsetX = 0;
+  App.overlayOffsetY = 0;
+  updateOverlayUI();
+
+  if (App.segments.length > 0) {
+    recomputeCombinedBounds();
+    if (App.zoomLocked) {
+      centerDrawingAtCurrentZoom();
+      updateStatus();
+      renderCanvas();
+    } else {
+      fitToScreen();
+    }
+  } else {
+    updateStatus();
+    renderCanvas();
+  }
+}
+
+async function handleFileList(fileList) {
+  const validFiles = await unpackValidFiles(fileList);
+
+  if (validFiles.length === 0) {
+    updateStatus();
+    alert("No valid .plt, .hpgl, or .hpg files found.");
+    return;
+  }
+
+  App.overlayMode = false;
+  App.overlayFileName = "";
+  App.overlaySegments = [];
+  App.overlayOffsetX = 0;
+  App.overlayOffsetY = 0;
+  updateOverlayUI();
+
+  App.files = validFiles;
+  loadFileAtIndex(0);
+}
+
+async function extractFilesFromDropItems(items) {
+  const collected = [];
+
+  async function traverseEntry(entry) {
+    if (entry.isFile) {
+      await new Promise((resolve) => {
+        entry.file((file) => {
+          collected.push(file);
+          resolve();
+        }, () => resolve());
+      });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      await new Promise((resolve) => {
+        const readBatch = () => {
+          reader.readEntries(async (entries) => {
+            if (entries.length === 0) {
+              resolve();
+            } else {
+              for (const ent of entries) {
+                await traverseEntry(ent);
+              }
+              readBatch();
+            }
+          }, () => resolve());
+        };
+        readBatch();
+      });
+    }
+  }
+
+  const entries = [];
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
+    if (entry) entries.push(entry);
+  }
+
+  for (const entry of entries) {
+    await traverseEntry(entry);
+  }
+  return collected;
+}
+
+function loadFileAtIndex(index) {
+  if (App.files.length === 0) return;
+  if (index < 0) index = App.files.length - 1;
+  if (index >= App.files.length) index = 0;
+
+  App.currentIndex = index;
+  const file = App.files[index];
+  App.fileName = file.name;
+
+  renderFileButtons();
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const parsed = parseHPGLData(e.target.result);
+    App.segments = parsed.segments;
+    App.minX = parsed.minX;
+    App.maxX = parsed.maxX;
+    App.minY = parsed.minY;
+    App.maxY = parsed.maxY;
+    recomputeCombinedBounds();
+    App.rotation = 0;
+    clearMeasurementState(true);
+
+    if (App.zoomLocked) {
+      centerDrawingAtCurrentZoom();
+      updateStatus();
+      renderCanvas();
+    } else {
+      fitToScreen();
+    }
+  };
+  reader.readAsText(file);
+}
+
+function openAdjacentFile(step) {
+  if (App.files.length === 0) {
+    fileInput.click();
+    return;
+  }
+  loadFileAtIndex(App.currentIndex + step);
+}
+
+function parseHPGLData(data) {
+  const segments = [];
+  let curX = 0.0, curY = 0.0;
+  let penDown = false;
+  let curPen = 1;
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let hasPoints = false;
+
+  const cleanData = data.replace(/[\r\n]+/g, "");
+  const commands = cleanData.split(";");
+
+  function processCoords(paramStr, draw) {
+    const parts = paramStr.replace(/[\s,]+/g, ",").replace(/^,|,$/g, "").split(",");
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const nx = parseFloat(parts[i]);
+      const ny = parseFloat(parts[i + 1]);
+      if (!isNaN(nx) && !isNaN(ny)) {
+        if (draw) {
+          segments.push({ x1: curX, y1: curY, x2: nx, y2: ny, pen: curPen });
+          updateBounds(curX, curY);
+          updateBounds(nx, ny);
+        }
+        curX = nx; curY = ny;
+      }
+    }
+  }
+
+  function updateBounds(x, y) {
+    hasPoints = true;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  for (let rawCmd of commands) {
+    const cmd = rawCmd.trim();
+    if (cmd.length < 2) continue;
+
+    const opcode = cmd.substring(0, 2).toUpperCase();
+    const params = cmd.substring(2).trim();
+
+    switch (opcode) {
+      case "IN":
+        curX = 0.0; curY = 0.0; penDown = false;
+        break;
+      case "SP":
+        if (params !== "" && !isNaN(params)) curPen = parseInt(params, 10);
+        break;
+      case "PU":
+        penDown = false;
+        if (params !== "") processCoords(params, false);
+        break;
+      case "PD":
+        penDown = true;
+        if (params !== "") processCoords(params, true);
+        break;
+      case "PA":
+        if (params !== "") processCoords(params, penDown);
+        break;
+    }
+  }
+
+  if (hasPoints) {
+    return { segments, minX, maxX, minY, maxY };
+  }
+  return { segments, minX: 0, maxX: 1000, minY: 0, maxY: 1000 };
+}
+
+function recomputeCombinedBounds() {
+  let bMinX = App.minX, bMaxX = App.maxX, bMinY = App.minY, bMaxY = App.maxY;
+  if (App.overlayMode && App.overlaySegments.length > 0) {
+    bMinX = Math.min(bMinX, App.overlayMinX);
+    bMaxX = Math.max(bMaxX, App.overlayMaxX);
+    bMinY = Math.min(bMinY, App.overlayMinY);
+    bMaxY = Math.max(bMaxY, App.overlayMaxY);
+  }
+  App.boundMinX = bMinX;
+  App.boundMaxX = bMaxX;
+  App.boundMinY = bMinY;
+  App.boundMaxY = bMaxY;
+}
+
+function getActiveBounds() {
+  if (typeof App.boundMinX === "number") {
+    return { minX: App.boundMinX, maxX: App.boundMaxX, minY: App.boundMinY, maxY: App.boundMaxY };
+  }
+  return { minX: App.minX, maxX: App.maxX, minY: App.minY, maxY: App.maxY };
+}
+
+// ==============================================================================
+// VIEWPORT & TRANSFORMATIONS
+// ==============================================================================
+function getLogicalCanvasSize() {
+  const rect = container.getBoundingClientRect();
+  return { cw: rect.width, ch: rect.height };
+}
+
+function getRotatedBounds() {
+  const b = getActiveBounds();
+  const rawW = (b.maxX - b.minX) * App.scaleX;
+  const rawH = (b.maxY - b.minY) * App.scaleY;
+  if (App.rotation === 90 || App.rotation === 270) {
+    return { w: rawH, h: rawW };
+  }
+  return { w: rawW, h: rawH };
+}
+
+function centerDrawingAtCurrentZoom() {
+  const { cw, ch } = getLogicalCanvasSize();
+  const bounds = getRotatedBounds();
+  const rOffset = isRulerEnabled() ? RULER_SIZE : 0;
+  App.offsetX = rOffset + ((cw - rOffset) - bounds.w * App.zoom) / 2.0;
+  App.offsetY = rOffset + ((ch - rOffset) - bounds.h * App.zoom) / 2.0;
+}
+
+function fitToScreen() {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  const { cw, ch } = getLogicalCanvasSize();
+  const bounds = getRotatedBounds();
+  const rOffset = isRulerEnabled() ? RULER_SIZE : 0;
+  const availW = cw - rOffset;
+  const availH = ch - rOffset;
+  if (bounds.w <= 0 || bounds.h <= 0 || availW <= 0 || availH <= 0) return;
+
+  const margin = 16;
+  const scaleX = (availW - margin) / bounds.w;
+  const scaleY = (availH - margin) / bounds.h;
+  App.zoom = Math.min(scaleX, scaleY);
+
+  centerDrawingAtCurrentZoom();
+  updateStatus();
+  renderCanvas();
+}
+
+function applyCustomZoom() {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  const rawVal = zoomInput.value.replace("%", "").trim();
+  const pct = parseFloat(rawVal);
+
+  if (isNaN(pct) || pct <= 0) {
+    alert("Please enter a valid zoom percentage (e.g., 77.13).");
+    updateStatus();
+    return;
+  }
+
+  const clampedPct = clampPct(pct);
+  const targetZoom = pctToZoom(clampedPct);
+  const { cw, ch } = getLogicalCanvasSize();
+
+  const oldZoom = App.zoom;
+  App.zoom = targetZoom;
+  App.offsetX = (cw / 2) - ((cw / 2) - App.offsetX) * (App.zoom / oldZoom);
+  App.offsetY = (ch / 2) - ((ch / 2) - App.offsetY) * (App.zoom / oldZoom);
+
+  updateStatus();
+  renderCanvas();
+}
+
+function applyCustomWidthScale(pctVal = null) {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  const val = (pctVal !== null) ? pctVal : parseFloat(widthInput.value);
+  if (isNaN(val) || val <= 0) {
+    alert("Please enter a valid width percentage (e.g., 100 or 105.5).");
+    updateStatus();
+    return;
+  }
+  App.scaleX = clampPct(val) / 100.0;
+  centerDrawingAtCurrentZoom();
+  refreshMeasurementSummary();
+  updateStatus();
+  renderCanvas();
+}
+
+function applyCustomLengthScale(pctVal = null) {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  const val = (pctVal !== null) ? pctVal : parseFloat(lengthInput.value);
+  if (isNaN(val) || val <= 0) {
+    alert("Please enter a valid length percentage (e.g., 100 or 95.0).");
+    updateStatus();
+    return;
+  }
+  App.scaleY = clampPct(val) / 100.0;
+  centerDrawingAtCurrentZoom();
+  refreshMeasurementSummary();
+  updateStatus();
+  renderCanvas();
+}
+
+function adjustAxisScale(axis, deltaPct) {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  if (axis === 'width') {
+    const curPct = App.scaleX * 100.0;
+    applyCustomWidthScale(curPct + deltaPct);
+  } else if (axis === 'length') {
+    const curPct = App.scaleY * 100.0;
+    applyCustomLengthScale(curPct + deltaPct);
+  }
+}
+
+function resetAspectScale() {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  App.scaleX = 1.0;
+  App.scaleY = 1.0;
+  centerDrawingAtCurrentZoom();
+  refreshMeasurementSummary();
+  updateStatus();
+  renderCanvas();
+}
+
+function zoomByFactor(factor, centerX = null, centerY = null) {
+  if (!hasAnyDrawing() || App.zoomLocked) return;
+  const { cw, ch } = getLogicalCanvasSize();
+  if (centerX === null) centerX = cw / 2.0;
+  if (centerY === null) centerY = ch / 2.0;
+
+  const oldZoom = App.zoom;
+  let newZoom = oldZoom * factor;
+  newZoom = Math.max(0.000001, Math.min(500.0, newZoom));
+
+  App.zoom = newZoom;
+  App.offsetX = centerX - (centerX - App.offsetX) * (App.zoom / oldZoom);
+  App.offsetY = centerY - (centerY - App.offsetY) * (App.zoom / oldZoom);
+
+  updateStatus();
+  renderCanvas();
+}
+
+function rotateDrawing(deg) {
+  if (!hasAnyDrawing()) return;
+  App.rotation = (App.rotation + deg) % 360;
+  if (App.zoomLocked) {
+    centerDrawingAtCurrentZoom();
+    updateStatus();
+    renderCanvas();
+  } else {
+    fitToScreen();
+  }
+}
+
+function worldToScreenWithTransform(wx, wy, zoomVal, offX, offY, extraOffsetX = 0, extraOffsetY = 0) {
+  const b = getActiveBounds();
+  const nx = (wx - b.minX) * App.scaleX;
+  const ny = (wy - b.minY) * App.scaleY;
+  const w = (b.maxX - b.minX) * App.scaleX;
+  const h = (b.maxY - b.minY) * App.scaleY;
+  let rx, ry;
+
+  switch (App.rotation) {
+    case 0:   rx = nx;     ry = h - ny; break;
+    case 90:  rx = ny;     ry = nx;     break;
+    case 180: rx = w - nx; ry = ny;     break;
+    case 270: rx = h - ny; ry = w - nx; break;
+  }
+
+  return {
+    x: rx * zoomVal + offX + extraOffsetX,
+    y: ry * zoomVal + offY + extraOffsetY
+  };
+}
+
+function worldToScreen(wx, wy, extraOffsetX = 0, extraOffsetY = 0) {
+  return worldToScreenWithTransform(wx, wy, App.zoom, App.offsetX, App.offsetY, extraOffsetX, extraOffsetY);
+}
+
+function screenToWorld(sx, sy) {
+  const b = getActiveBounds();
+  const rx = (sx - App.offsetX) / App.zoom;
+  const ry = (sy - App.offsetY) / App.zoom;
+  const w = (b.maxX - b.minX) * App.scaleX;
+  const h = (b.maxY - b.minY) * App.scaleY;
+  let nx, ny;
+
+  switch (App.rotation) {
+    case 0:   nx = rx;     ny = h - ry; break;
+    case 90:  nx = ry;     ny = rx;     break;
+    case 180: nx = w - rx; ny = ry;     break;
+    case 270: nx = w - ry; ny = h - rx; break;
+  }
+
+  return { 
+    x: (nx / App.scaleX) + b.minX, 
+    y: (ny / App.scaleY) + b.minY 
+  };
+}
+
+// ==============================================================================
+// TOP & SIDE RULER RENDERING (Inch & CM Only)
+// ==============================================================================
+function formatRulerLabel(val, unit) {
+  const rounded = Math.round(val * 100) / 100;
+  if (Number.isInteger(rounded)) return String(rounded);
+  return unit === "in" ? rounded.toFixed(2).replace(/0+$/, "").replace(/\.$/, "") : rounded.toFixed(1).replace(/\.0$/, "");
+}
+
+function renderRulers(cw, ch) {
+  if (!isRulerEnabled()) return;
+
+  const unit = App.rulerUnit;
+  const rSize = RULER_SIZE;
+  const unitsPerUnit = (unit === "in") ? HPGL_UNITS_PER_INCH : HPGL_UNITS_PER_CM;
+  const pxPerUnit = unitsPerUnit * App.zoom;
+  if (pxPerUnit <= 0.0001) return;
+
+  const niceSteps = (unit === "in")
+    ? [0.125, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]
+    : [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+
+  let majorStep = niceSteps[niceSteps.length - 1];
+  for (let s of niceSteps) {
+    if (s * pxPerUnit >= 55) {
+      majorStep = s;
+      break;
+    }
+  }
+  const minorSubdivisions = (unit === "in") ? 4 : 5;
+  const minorStep = majorStep / minorSubdivisions;
+
+  ctx.save();
+
+  ctx.fillStyle = "#23232b";
+  ctx.fillRect(rSize, 0, cw - rSize, rSize);
+  ctx.fillRect(0, rSize, rSize, ch - rSize);
+
+  ctx.strokeStyle = "#484856";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(rSize, rSize - 0.5);
+  ctx.lineTo(cw, rSize - 0.5);
+  ctx.moveTo(rSize - 0.5, rSize);
+  ctx.lineTo(rSize - 0.5, ch);
+  ctx.stroke();
+
+  ctx.font = "10px 'Segoe UI', Arial, sans-serif";
+  ctx.fillStyle = "#d0d0dc";
+  ctx.strokeStyle = "#888899";
+
+  const startX = Math.floor(((rSize - App.offsetX) / pxPerUnit) / minorStep) * minorStep;
+  const endX = Math.ceil(((cw - App.offsetX) / pxPerUnit) / minorStep) * minorStep;
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.beginPath();
+  for (let v = startX; v <= endX; v = Number((v + minorStep).toFixed(6))) {
+    const sx = App.offsetX + v * pxPerUnit;
+    if (sx < rSize || sx > cw) continue;
+
+    const isMajor = Math.abs(Math.round(v / majorStep) * majorStep - v) < (minorStep * 0.01);
+    const tickH = isMajor ? 11 : 5;
+    ctx.moveTo(Math.round(sx) + 0.5, rSize - tickH);
+    ctx.lineTo(Math.round(sx) + 0.5, rSize);
+
+    if (isMajor) {
+      ctx.fillText(formatRulerLabel(v, unit), sx + 3, 2);
+    }
+  }
+  ctx.stroke();
+
+  const startY = Math.floor(((rSize - App.offsetY) / pxPerUnit) / minorStep) * minorStep;
+  const endY = Math.ceil(((ch - App.offsetY) / pxPerUnit) / minorStep) * minorStep;
+
+  ctx.beginPath();
+  for (let v = startY; v <= endY; v = Number((v + minorStep).toFixed(6))) {
+    const sy = App.offsetY + v * pxPerUnit;
+    if (sy < rSize || sy > ch) continue;
+
+    const isMajor = Math.abs(Math.round(v / majorStep) * majorStep - v) < (minorStep * 0.01);
+    const tickW = isMajor ? 11 : 5;
+    ctx.moveTo(rSize - tickW, Math.round(sy) + 0.5);
+    ctx.lineTo(rSize, Math.round(sy) + 0.5);
+
+    if (isMajor) {
+      ctx.save();
+      ctx.translate(2, sy + 3);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText(formatRulerLabel(v, unit), 0, 0);
+      ctx.restore();
+    }
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = "#1a1a20";
+  ctx.fillRect(0, 0, rSize, rSize);
+  ctx.strokeStyle = "#484856";
+  ctx.strokeRect(0.5, 0.5, rSize - 1, rSize - 1);
+  ctx.fillStyle = "#00a8ff";
+  ctx.font = "bold 9px 'Segoe UI', Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(unit, rSize / 2, rSize / 2);
+
+  ctx.restore();
+}
+
+// ==============================================================================
+// RENDERING ENGINE & TRUE-SCALE PRINT RENDERER
+// ==============================================================================
+function getThemeColors() {
+  switch (App.themeMode) {
+    case 1: return { bg: "#121212", override: "#FFFFFF", label: "BG: Black / White" };
+    case 2: return { bg: "#121212", override: "#FFE600", label: "BG: Black / Yellow" };
+    case 3: return { bg: "#3A3A3E", override: "#FFE600", label: "BG: Grey / Yellow" };
+    case 4: return { bg: "#121212", override: "#FF2A2A", label: "BG: Black / Red" };
+    case 5: return { bg: "#FFFFFF", override: null,      label: "BG: White / Pens" };
+  }
+}
+
+function getOverlayLineColor(forcePrintMode = false) {
+  if (forcePrintMode || App.themeMode === 5) return "#0055FF";
+  return "#00A8FF";
+}
+
+function getCurrentLineWidth() {
+  return App.thicknessOptions[App.thicknessIndex];
+}
+
+function drawSegmentListToContext(targetCtx, segments, cw, ch, strokeColor, lineWidth, zoomVal, offX, offY, extraOffsetX = 0, extraOffsetY = 0) {
+  targetCtx.strokeStyle = strokeColor;
+  targetCtx.lineWidth = lineWidth;
+  targetCtx.beginPath();
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const p1 = worldToScreenWithTransform(seg.x1, seg.y1, zoomVal, offX, offY, extraOffsetX, extraOffsetY);
+    const p2 = worldToScreenWithTransform(seg.x2, seg.y2, zoomVal, offX, offY, extraOffsetX, extraOffsetY);
+    if ((p1.x < 0 && p2.x < 0) || (p1.x > cw && p2.x > cw)) continue;
+    if ((p1.y < 0 && p2.y < 0) || (p1.y > ch && p2.y > ch)) continue;
+    targetCtx.moveTo(p1.x, p1.y);
+    targetCtx.lineTo(p2.x, p2.y);
+  }
+  targetCtx.stroke();
+}
+
+function drawSegmentList(segments, cw, ch, strokeColor, lineWidth, extraOffsetX = 0, extraOffsetY = 0) {
+  drawSegmentListToContext(ctx, segments, cw, ch, strokeColor, lineWidth, App.zoom, App.offsetX, App.offsetY, extraOffsetX, extraOffsetY);
+}
+
+function renderTrueScalePrintCanvas() {
+  if (!hasAnyDrawing()) return;
+
+  const bounds = getRotatedBounds();
+  const widthInches = Math.max(0.1, bounds.w / HPGL_UNITS_PER_INCH);
+  const heightInches = Math.max(0.1, bounds.h / HPGL_UNITS_PER_INCH);
+
+  const pxW = Math.max(10, Math.ceil(widthInches * PRINT_DPI));
+  const pxH = Math.max(10, Math.ceil(heightInches * PRINT_DPI));
+
+  printCanvas.width = pxW;
+  printCanvas.height = pxH;
+  printCanvas.style.width = `${widthInches.toFixed(4)}in`;
+  printCanvas.style.height = `${heightInches.toFixed(4)}in`;
+
+  printCtx.setTransform(1, 0, 0, 1, 0, 0);
+  printCtx.fillStyle = "#FFFFFF";
+  printCtx.fillRect(0, 0, pxW, pxH);
+
+  const lineWidth = Math.max(1.0, getCurrentLineWidth());
+  printCtx.lineCap = "round";
+  printCtx.lineJoin = "round";
+
+  if (App.segments.length > 0) {
+    drawSegmentListToContext(printCtx, App.segments, pxW, pxH, "#000000", lineWidth, BASE_SCALE_1_TO_1, 0, 0, 0, 0);
+  }
+
+  if (App.overlayMode && App.overlaySegments.length > 0) {
+    const blueShiftInchesX = App.overlayOffsetX / (App.zoom || BASE_SCALE_1_TO_1) / HPGL_UNITS_PER_INCH;
+    const blueShiftInchesY = App.overlayOffsetY / (App.zoom || BASE_SCALE_1_TO_1) / HPGL_UNITS_PER_INCH;
+    drawSegmentListToContext(
+      printCtx,
+      App.overlaySegments,
+      pxW,
+      pxH,
+      getOverlayLineColor(true),
+      Math.max(1.2, lineWidth),
+      BASE_SCALE_1_TO_1,
+      0,
+      0,
+      blueShiftInchesX * PRINT_DPI,
+      blueShiftInchesY * PRINT_DPI
+    );
+  }
+}
+
+function drawMeasurementBadge(cw, ch, midX, midY, text, fillBg = "rgba(18, 18, 24, 0.90)", borderColor = "#FFD60A") {
+  const tw = ctx.measureText(text).width + 10;
+  const th = 18;
+  const bx = Math.max(4, Math.min(cw - tw - 4, midX - tw / 2));
+  const by = Math.max(4, Math.min(ch - th - 4, midY - th / 2));
+
+  ctx.fillStyle = fillBg;
+  ctx.fillRect(bx, by, tw, th);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(bx, by, tw, th);
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.textAlign = "left";
+  ctx.fillText(text, bx + 5, by + th / 2);
+}
+
+function renderCanvas(previewEndWorld = null) {
+  const { cw, ch } = getLogicalCanvasSize();
+  const theme = getThemeColors();
+  const lineWidth = getCurrentLineWidth();
+
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, cw, ch);
+
+  if (hasAnyDrawing()) {
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    if (App.segments.length > 0) {
+      if (theme.override) {
+        drawSegmentList(App.segments, cw, ch, theme.override, lineWidth);
+      } else {
+        const penBuckets = {};
+        for (let i = 0; i < App.segments.length; i++) {
+          const seg = App.segments[i];
+          const p1 = worldToScreen(seg.x1, seg.y1);
+          const p2 = worldToScreen(seg.x2, seg.y2);
+          if ((p1.x < 0 && p2.x < 0) || (p1.x > cw && p2.x > cw)) continue;
+          if ((p1.y < 0 && p2.y < 0) || (p1.y > ch && p2.y > ch)) continue;
+
+          const penIdx = App.penColors[seg.pen] ? seg.pen : 1;
+          if (!penBuckets[penIdx]) penBuckets[penIdx] = [];
+          penBuckets[penIdx].push(p1.x, p1.y, p2.x, p2.y);
+        }
+
+        for (const penIdx in penBuckets) {
+          ctx.strokeStyle = App.penColors[penIdx];
+          ctx.beginPath();
+          const coords = penBuckets[penIdx];
+          for (let j = 0; j < coords.length; j += 4) {
+            ctx.moveTo(coords[j], coords[j + 1]);
+            ctx.lineTo(coords[j + 2], coords[j + 3]);
+          }
+          ctx.stroke();
+        }
+      }
+    }
+
+    if (App.overlayMode && App.overlaySegments.length > 0) {
+      drawSegmentList(
+        App.overlaySegments,
+        cw,
+        ch,
+        getOverlayLineColor(),
+        Math.max(1.2, lineWidth),
+        App.overlayOffsetX,
+        App.overlayOffsetY
+      );
+    }
+
+    if (App.measureMode && App.measureSubMode === "segment" && App.hoveredSegmentIndex >= 0 && !App.selectedSegmentIndices.includes(App.hoveredSegmentIndex)) {
+      const hSeg = App.segments[App.hoveredSegmentIndex];
+      if (hSeg) {
+        const hp1 = worldToScreen(hSeg.x1, hSeg.y1);
+        const hp2 = worldToScreen(hSeg.x2, hSeg.y2);
+        ctx.save();
+        ctx.strokeStyle = "#00E5FF";
+        ctx.lineWidth = Math.max(2.5, lineWidth + 1.5);
+        ctx.beginPath();
+        ctx.moveTo(hp1.x, hp1.y);
+        ctx.lineTo(hp2.x, hp2.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (App.selectedSegmentIndices.length > 0) {
+      let totalUnits = 0;
+      let lastMid = null;
+      let validOrder = 0;
+
+      ctx.save();
+      ctx.font = "bold 11px 'Segoe UI', Arial, sans-serif";
+      ctx.textBaseline = "middle";
+
+      for (let k = 0; k < App.selectedSegmentIndices.length; k++) {
+        const idx = App.selectedSegmentIndices[k];
+        const seg = App.segments[idx];
+        if (!seg) continue;
+        validOrder++;
+
+        const m = getLineMetrics(seg.x1, seg.y1, seg.x2, seg.y2);
+        totalUnits += m.distUnits;
+
+        const sp1 = worldToScreen(seg.x1, seg.y1);
+        const sp2 = worldToScreen(seg.x2, seg.y2);
+
+        ctx.strokeStyle = (App.themeMode === 4) ? "#00FF66" : "#FF3B30";
+        ctx.lineWidth = Math.max(3.0, lineWidth + 2.0);
+        ctx.beginPath();
+        ctx.moveTo(sp1.x, sp1.y);
+        ctx.lineTo(sp2.x, sp2.y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#FFD60A";
+        ctx.beginPath();
+        ctx.arc(sp1.x, sp1.y, 3.5, 0, Math.PI * 2);
+        ctx.arc(sp2.x, sp2.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        const midX = (sp1.x + sp2.x) / 2;
+        const midY = (sp1.y + sp2.y) / 2;
+        lastMid = { x: midX, y: midY };
+
+        const segTag = `#${validOrder}: ${m.cm.toFixed(1)}cm (${m.inch.toFixed(2)}in)`;
+        drawMeasurementBadge(cw, ch, midX, midY, segTag);
+      }
+
+      if (validOrder >= 2 && lastMid) {
+        const totalCM = totalUnits / HPGL_UNITS_PER_CM;
+        const totalIn = totalUnits / HPGL_UNITS_PER_INCH;
+        const sumTag = `SUM (${validOrder}): ${totalCM.toFixed(2)} cm / ${totalIn.toFixed(2)} in`;
+        drawMeasurementBadge(cw, ch, lastMid.x + 14, lastMid.y + 18, sumTag, "#005f99", "#00E5FF");
+      }
+
+      ctx.restore();
+    }
+
+    if (App.pointPairs.length > 0 || App.pendingPoint1) {
+      let totalPtUnits = 0;
+      let lastPtMid = null;
+
+      ctx.save();
+      ctx.font = "bold 11px 'Segoe UI', Arial, sans-serif";
+      ctx.textBaseline = "middle";
+
+      App.pointPairs.forEach((pair, idx) => {
+        const m = getLineMetrics(pair.p1.x, pair.p1.y, pair.p2.x, pair.p2.y);
+        totalPtUnits += m.distUnits;
+
+        const sp1 = worldToScreen(pair.p1.x, pair.p1.y);
+        const sp2 = worldToScreen(pair.p2.x, pair.p2.y);
+
+        ctx.strokeStyle = "#00E5FF";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(sp1.x, sp1.y);
+        ctx.lineTo(sp2.x, sp2.y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#00E5FF";
+        ctx.beginPath();
+        ctx.arc(sp1.x, sp1.y, 4, 0, Math.PI * 2);
+        ctx.arc(sp2.x, sp2.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        const midX = (sp1.x + sp2.x) / 2;
+        const midY = (sp1.y + sp2.y) / 2;
+        lastPtMid = { x: midX, y: midY };
+
+        const ptTag = `P${idx + 1}: ${m.cm.toFixed(2)}cm (${m.inch.toFixed(2)}in)`;
+        drawMeasurementBadge(cw, ch, midX, midY, ptTag, "rgba(18, 28, 38, 0.92)", "#00E5FF");
+      });
+
+      if (App.pointPairs.length >= 2 && lastPtMid) {
+        const totalCM = totalPtUnits / HPGL_UNITS_PER_CM;
+        const totalIn = totalPtUnits / HPGL_UNITS_PER_INCH;
+        const sumTag = `PT SUM (${App.pointPairs.length}): ${totalCM.toFixed(2)} cm / ${totalIn.toFixed(2)} in`;
+        drawMeasurementBadge(cw, ch, lastPtMid.x + 14, lastPtMid.y + 18, sumTag, "#005f99", "#FFD60A");
+      }
+
+      if (App.pendingPoint1) {
+        const p1Screen = worldToScreen(App.pendingPoint1.x, App.pendingPoint1.y);
+        ctx.fillStyle = "#FFD60A";
+        ctx.beginPath();
+        ctx.arc(p1Screen.x, p1Screen.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (previewEndWorld) {
+          const p2Screen = worldToScreen(previewEndWorld.x, previewEndWorld.y);
+          const m = getLineMetrics(App.pendingPoint1.x, App.pendingPoint1.y, previewEndWorld.x, previewEndWorld.y);
+
+          ctx.strokeStyle = "#FFD60A";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(p1Screen.x, p1Screen.y);
+          ctx.lineTo(p2Screen.x, p2.y);
+          ctx.stroke();
+
+          const liveTag = `${m.cm.toFixed(2)} cm (${m.inch.toFixed(2)} in)`;
+          drawMeasurementBadge(cw, ch, (p1Screen.x + p2Screen.x) / 2, (p1Screen.y + p2Screen.y) / 2 - 14, liveTag, "rgba(35, 30, 10, 0.92)", "#FFD60A");
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  renderRulers(cw, ch);
+}
+
+function updateStatus() {
+  const pct = (App.zoom / BASE_SCALE_1_TO_1) * 100.0;
+  const pctStr = formatTwoDecimals(pct);
+  const widthPctStr = (App.scaleX * 100.0).toFixed(1);
+  const lengthPctStr = (App.scaleY * 100.0).toFixed(1);
+
+  zoomInput.value = pctStr;
+  widthInput.value = widthPctStr;
+  lengthInput.value = lengthPctStr;
+
+  const lockStr = App.zoomLocked ? " [LOCKED]" : "";
+  const blueShiftStr = (App.overlayMode && (App.overlayOffsetX !== 0 || App.overlayOffsetY !== 0))
+    ? ` | Blue dX:${Math.round(App.overlayOffsetX)}px dY:${Math.round(App.overlayOffsetY)}px`
+    : "";
+  const overlayStr = App.overlayMode
+    ? ` [OVERLAY: Base=${App.fileName} | Blue=${App.overlayFileName || "Waiting..."} | Drag=${App.overlayDragBlueOnly ? "Blue Only" : "Both"}${blueShiftStr}]`
+    : (App.fileName ? ` - ${App.fileName}` : "");
+  const totalVecs = App.segments.length + (App.overlayMode ? App.overlaySegments.length : 0);
+  const vecStr = totalVecs > 0 ? ` | Vectors: ${totalVecs}` : "";
+  const lineStr = ` | Line: ${getCurrentLineWidth()}px`;
+  const scaleStr = ` | W: ${widthPctStr}% L: ${lengthPctStr}%`;
+  const fsStr = ` | FS Zoom: ${formatTwoDecimals(App.fullscreenZoomPct)}%`;
+  const rulerStr = isRulerEnabled() ? ` | Ruler: ${App.rulerUnit}` : "";
+  const wheelStr = ` | Wheel: ${App.zoomLocked ? "Next/Prev" : "Zoom"}`;
+
+  document.title = `DigiVision${overlayStr}`;
+  statusText.textContent = `DigiVision${overlayStr} | Zoom: ${pctStr}%${scaleStr}${lockStr}${fsStr}${rulerStr}${wheelStr} | Rot: ${App.rotation}°${lineStr}${vecStr}${App.lastMeasureText}`;
+  if (App.overlayMode) {
+    fileCounter.textContent = App.overlayFileName ? "Overlay Mode (2 Files)" : "Overlay Mode (Select 2nd Blue File)";
+  } else {
+    fileCounter.textContent = App.files.length > 0 ? `File ${App.currentIndex + 1} of ${App.files.length}` : "No files loaded";
+  }
+}
+
+// ==============================================================================
+// MOUSE, TOUCH & POINTER INTERACTIONS
+// ==============================================================================
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+
+  if (App.zoomLocked) {
+    if (App.files.length === 0) return;
+    if (Math.abs(e.deltaY) < 4) return;
+    const now = Date.now();
+    if (now - App.lastWheelFileTime < 140) return;
+    App.lastWheelFileTime = now;
+    openAdjacentFile(e.deltaY > 0 ? 1 : -1);
+    return;
+  }
+
+  if (!hasAnyDrawing()) return;
+  const rect = canvas.getBoundingClientRect();
+  const relX = e.clientX - rect.left;
+  const relY = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.25 : (1.0 / 1.25);
+  zoomByFactor(factor, relX, relY);
+}, { passive: false });
+
+canvas.addEventListener("pointerdown", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  if (App.measureMode && App.segments.length > 0) {
+    if (App.measureSubMode === "point") {
+      const wPt = screenToWorld(x, y);
+      if (!App.pendingPoint1) {
+        App.pendingPoint1 = wPt;
+        App.lastMeasureText = " | [Pt-Pt: Click 2nd point...]";
+      } else {
+        App.pointPairs.push({ p1: App.pendingPoint1, p2: wPt });
+        App.pendingPoint1 = null;
+        refreshMeasurementSummary();
+      }
+      updateStatus();
+      renderCanvas();
+      return;
+    }
+
+    const hitIdx = findNearestSegmentAtScreen(x, y, 8);
+    if (hitIdx >= 0) {
+      const existingPos = App.selectedSegmentIndices.indexOf(hitIdx);
+      if (existingPos >= 0) {
+        App.selectedSegmentIndices.splice(existingPos, 1);
+      } else {
+        App.selectedSegmentIndices.push(hitIdx);
+      }
+      refreshMeasurementSummary();
+      updateStatus();
+      renderCanvas();
+      return;
+    }
+  }
+
+  App.isPanning = true;
+  App.lastMouseX = x;
+  App.lastMouseY = y;
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  if (App.isPanning) {
+    const dx = x - App.lastMouseX;
+    const dy = y - App.lastMouseY;
+
+    if (App.overlayMode && App.overlayDragBlueOnly && App.overlaySegments.length > 0) {
+      App.overlayOffsetX += dx;
+      App.overlayOffsetY += dy;
+      updateStatus();
+    } else {
+      App.offsetX += dx;
+      App.offsetY += dy;
+    }
+
+    App.lastMouseX = x;
+    App.lastMouseY = y;
+    renderCanvas();
+  } else if (App.measureMode && App.segments.length > 0) {
+    if (App.measureSubMode === "point") {
+      canvas.style.cursor = "crosshair";
+      if (App.pendingPoint1) {
+        renderCanvas(screenToWorld(x, y));
+      }
+    } else {
+      const newHover = findNearestSegmentAtScreen(x, y, 8);
+      if (newHover !== App.hoveredSegmentIndex) {
+        App.hoveredSegmentIndex = newHover;
+        canvas.style.cursor = newHover >= 0 ? "pointer" : "crosshair";
+        renderCanvas();
+      }
+    }
+  } else if (canvas.style.cursor !== "default") {
+    canvas.style.cursor = "default";
+  }
+});
+
+canvas.addEventListener("pointerup", (e) => {
+  if (App.isPanning) {
+    App.isPanning = false;
+    canvas.releasePointerCapture(e.pointerId);
+  }
+});
+
+// Drag and Drop (Supports individual files, ZIPs, and folders)
+window.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropOverlay.style.display = "flex";
+});
+window.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget === null) dropOverlay.style.display = "none";
+});
+window.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dropOverlay.style.display = "none";
+  if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+    const droppedFiles = await extractFilesFromDropItems(e.dataTransfer.items);
+    if (droppedFiles.length > 0) {
+      await handleDroppedOrSelectedOverlayCheck(droppedFiles);
+      return;
+    }
+  }
+  if (e.dataTransfer.files.length > 0) {
+    await handleDroppedOrSelectedOverlayCheck(e.dataTransfer.files);
+  }
+});
+
+async function handleDroppedOrSelectedOverlayCheck(fileList) {
+  if (App.overlayMode && App.segments.length > 0 && !App.overlayFileName) {
+    const unpacked = await unpackValidFiles(fileList);
+    if (unpacked.length === 1) {
+      await setBlueOverlayFile(unpacked[0]);
+      return;
+    }
+  }
+  await handleFileList(fileList);
+}
+
+// ==============================================================================
+// TOOLBAR BUTTONS, EXPLORER PANEL & MODALS
+// ==============================================================================
+function startOverlayTwoFilePicker() {
+  overlayFileInput.value = "";
+  overlayFileInput.click();
+}
+
+function triggerOpenFolderAction() {
+  if (hasAndroidBridge() && typeof window.AndroidBridge.openFolder === "function") {
+    window.AndroidBridge.openFolder();
+    return;
+  }
+  folderInput.value = "";
+  folderInput.click();
+}
+
+document.getElementById("btnOpen").addEventListener("click", () => { fileInput.value = ""; fileInput.click(); });
+btnOverlay2.addEventListener("click", startOverlayTwoFilePicker);
+document.getElementById("btnOpenFolder").addEventListener("click", triggerOpenFolderAction);
+
+// Explorer Panel Listeners
+btnToggleExplorer.addEventListener("click", () => toggleExplorerPanel());
+btnExpClose.addEventListener("click", () => toggleExplorerPanel(false));
+btnExpSetRoot.addEventListener("click", requestSetRootFolderWithPassword);
+btnExpSingleZip.addEventListener("click", handleExplorerSingleOrZipClick);
+btnExpUploadFolder.addEventListener("click", handleExplorerLoadFolderClick);
+btnExpOverlayBase.addEventListener("click", handleExplorerOverlayBaseClick);
+btnExpOverlayBlue.addEventListener("click", handleExplorerOverlayBlueClick);
+
+btnExpBack.addEventListener("click", async () => {
+  if (Explorer.historyIndex > 0) {
+    Explorer.historyIndex--;
+    await refreshExplorerDirectory(true);
+  }
+});
+
+btnExpForward.addEventListener("click", async () => {
+  if (Explorer.historyIndex < Explorer.history.length - 1) {
+    Explorer.historyIndex++;
+    await refreshExplorerDirectory(true);
+  }
+});
+
+btnExpRefresh.addEventListener("click", async () => {
+  await refreshExplorerDirectory(true);
+});
+
+fileInput.addEventListener("change", (e) => handleFileList(e.target.files));
+folderInput.addEventListener("change", (e) => handleFileList(e.target.files));
+
+overlayFileInput.addEventListener("change", async (e) => {
+  const unpacked = await unpackValidFiles(e.target.files);
+  if (unpacked.length === 0) return;
+
+  if (unpacked.length >= 2) {
+    await applyOverlayPair(unpacked[0], unpacked[1]);
+  } else {
+    await applyBaseOnlyForOverlay(unpacked[0]);
+  }
+});
+
+overlaySecondInput.addEventListener("change", async (e) => {
+  const unpacked = await unpackValidFiles(e.target.files);
+  if (unpacked.length === 0) return;
+  await setBlueOverlayFile(unpacked[0]);
+});
+
+btnOverlayDragMode.addEventListener("click", () => {
+  App.overlayDragBlueOnly = !App.overlayDragBlueOnly;
+  updateOverlayUI();
+  updateStatus();
+});
+
+btnResetBluePos.addEventListener("click", resetBlueOverlayPosition);
+btnSwapOverlay.addEventListener("click", swapOverlayFiles);
+btnPickOverlayFile.addEventListener("click", () => {
+  overlaySecondInput.value = "";
+  overlaySecondInput.click();
+});
+document.getElementById("btnExitOverlay").addEventListener("click", exitOverlayMode);
+
+document.getElementById("btnPrev").addEventListener("click", () => openAdjacentFile(-1));
+document.getElementById("btnNext").addEventListener("click", () => openAdjacentFile(1));
+
+// Fullscreen Overlay Buttons
+document.getElementById("fsBtnOpen").addEventListener("click", () => { fileInput.value = ""; fileInput.click(); });
+fsBtnOverlay2.addEventListener("click", startOverlayTwoFilePicker);
+document.getElementById("fsBtnOpenFolder").addEventListener("click", triggerOpenFolderAction);
+document.getElementById("fsBtnPrev").addEventListener("click", () => openAdjacentFile(-1));
+document.getElementById("fsBtnNext").addEventListener("click", () => openAdjacentFile(1));
+document.getElementById("fsBtnRot90").addEventListener("click", () => rotateDrawing(90));
+document.getElementById("fsBtnRot180").addEventListener("click", () => rotateDrawing(180));
+
+function toggleFsButtonsVisibility() {
+  App.fsButtonsHidden = !App.fsButtonsHidden;
+  document.body.classList.toggle("fs-buttons-hidden", App.fsButtonsHidden);
+  fsBtnToggleBtns.textContent = App.fsButtonsHidden ? "Show Btns" : "Hide Btns";
+  fsBtnToggleBtns.classList.toggle("active-toggle", App.fsButtonsHidden);
+}
+fsBtnToggleBtns.addEventListener("click", toggleFsButtonsVisibility);
+
+// Zoom Actions
+btnZoomIn.addEventListener("click", () => zoomByFactor(1.25));
+btnZoomOut.addEventListener("click", () => zoomByFactor(1.0 / 1.25));
+btnSetZoom.addEventListener("click", applyCustomZoom);
+zoomInput.addEventListener("keydown", (e) => { if (e.key === "Enter") applyCustomZoom(); });
+
+// Width Scale Actions
+btnWidthInc.addEventListener("click", () => adjustAxisScale('width', 1.0));
+btnWidthDec.addEventListener("click", () => adjustAxisScale('width', -1.0));
+btnSetWidth.addEventListener("click", () => applyCustomWidthScale());
+widthInput.addEventListener("keydown", (e) => { if (e.key === "Enter") applyCustomWidthScale(); });
+
+// Length Scale Actions
+btnLengthInc.addEventListener("click", () => adjustAxisScale('length', 1.0));
+btnLengthDec.addEventListener("click", () => adjustAxisScale('length', -1.0));
+btnSetLength.addEventListener("click", () => applyCustomLengthScale());
+lengthInput.addEventListener("keydown", (e) => { if (e.key === "Enter") applyCustomLengthScale(); });
+
+// Reset Scale
+btnResetScale.addEventListener("click", resetAspectScale);
+
+// Theme Cycle (5 Themes)
+btnTheme.addEventListener("click", () => {
+  App.themeMode = (App.themeMode % 5) + 1;
+  btnTheme.textContent = getThemeColors().label;
+  updateOverlayUI();
+  renderCanvas();
+});
+
+// Line Thickness Cycle
+function cycleLineThickness() {
+  App.thicknessIndex = (App.thicknessIndex + 1) % App.thicknessOptions.length;
+  btnThickness.textContent = `Line: ${getCurrentLineWidth()}px`;
+  updateStatus();
+  renderCanvas();
+}
+btnThickness.addEventListener("click", cycleLineThickness);
+
+// Rotation
+document.getElementById("btnRot90").addEventListener("click", () => rotateDrawing(90));
+document.getElementById("btnRot180").addEventListener("click", () => rotateDrawing(180));
+
+// Ruler Cycle: Off -> Inch ("in") -> CM ("cm") -> Off
+function cycleRulerMode() {
+  if (App.rulerUnit === "off") App.rulerUnit = "in";
+  else if (App.rulerUnit === "in") App.rulerUnit = "cm";
+  else App.rulerUnit = "off";
+
+  const active = isRulerEnabled();
+  const label = App.rulerUnit === "in" ? "Ruler: Inch" : (App.rulerUnit === "cm" ? "Ruler: CM" : "Ruler: Off");
+  btnRuler.textContent = label;
+  fsBtnRuler.textContent = label;
+  btnRuler.classList.toggle("active-toggle", active);
+  fsBtnRuler.classList.toggle("active-toggle", active);
+
+  updateStatus();
+  renderCanvas();
+}
+btnRuler.addEventListener("click", cycleRulerMode);
+fsBtnRuler.addEventListener("click", cycleRulerMode);
+
+// Measure Toggle & Mode Switcher (Segment vs Point-to-Point)
+btnMeasure.addEventListener("click", () => {
+  App.measureMode = !App.measureMode;
+  clearMeasurementState(true);
+  btnMeasure.textContent = App.measureMode ? "[Measure ON]" : "Measure";
+  btnMeasure.classList.toggle("active-toggle", App.measureMode);
+  canvas.style.cursor = App.measureMode ? "crosshair" : "default";
+  updateStatus();
+  renderCanvas();
+});
+
+btnMeasureMode.addEventListener("click", () => {
+  App.measureSubMode = (App.measureSubMode === "segment") ? "point" : "segment";
+  btnMeasureMode.textContent = App.measureSubMode === "point" ? "Mode: Pt-Pt" : "Mode: Seg";
+  btnMeasureMode.classList.toggle("active-toggle", App.measureSubMode === "point");
+  clearMeasurementState(true);
+  updateStatus();
+  renderCanvas();
+});
+
+// Full Screen Toggle
+function applyFullscreenState(isFs) {
+  App.fullScreenMode = isFs;
+  document.body.classList.toggle("fullscreen-mode", isFs);
+
+  if (isFs && App.fsButtonsHidden) {
+    App.fsButtonsHidden = false;
+    document.body.classList.remove("fs-buttons-hidden");
+    fsBtnToggleBtns.textContent = "Hide Btns";
+    fsBtnToggleBtns.classList.remove("active-toggle");
+  }
+
+  setTimeout(() => {
+    resizeCanvas();
+    if (isFs) {
+      setZoomAndLock(App.fullscreenZoomPct, true, true);
+    } else if (hasAnyDrawing()) {
+      if (!App.zoomLocked) {
+        fitToScreen();
+      } else {
+        centerDrawingAtCurrentZoom();
+        renderCanvas();
+      }
+    }
+  }, 50);
+}
+
+function toggleFullScreen() {
+  const enteringFs = !App.fullScreenMode;
+
+  if (enteringFs && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen()
+      .then(() => applyFullscreenState(true))
+      .catch(() => applyFullscreenState(true));
+  } else if (!enteringFs && document.fullscreenElement) {
+    document.exitFullscreen()
+      .then(() => applyFullscreenState(false))
+      .catch(() => applyFullscreenState(false));
+  } else {
+    applyFullscreenState(enteringFs);
+  }
+}
+
+document.addEventListener("fullscreenchange", () => {
+  const isFsNow = Boolean(document.fullscreenElement);
+  if (isFsNow !== App.fullScreenMode) {
+    applyFullscreenState(isFsNow);
+  }
+});
+
+document.getElementById("btnFullScr").addEventListener("click", toggleFullScreen);
+document.getElementById("exitFsBtn").addEventListener("click", toggleFullScreen);
+
+// Print (True Physical Scale: White BG, Black Base Lines, Blue Overlay Lines)
+function triggerCleanPrint() {
+  if (!hasAnyDrawing()) {
+    alert("Please open a PLT file before printing.");
+    return;
+  }
+  renderTrueScalePrintCanvas();
+  setTimeout(() => {
+    window.print();
+  }, 30);
+}
+
+window.addEventListener("beforeprint", () => {
+  renderTrueScalePrintCanvas();
+});
+
+document.getElementById("btnPrint").addEventListener("click", triggerCleanPrint);
+
+// Password Modal
+const modalOverlay = document.getElementById("modalOverlay");
+const modalTitle = document.getElementById("modalTitle");
+const modalPwdInput = document.getElementById("modalPwdInput");
+const modalFsZoomRow = document.getElementById("modalFsZoomRow");
+const modalFsZoomInput = document.getElementById("modalFsZoomInput");
+
+function openPasswordModal(mode) {
+  App.modalMode = mode;
+  modalPwdInput.value = "";
+
+  if (mode === "fullscreenZoom") {
+    modalTitle.textContent = "Password & Full Screen Zoom %";
+    modalFsZoomRow.style.display = "block";
+    modalFsZoomInput.value = formatTwoDecimals(App.fullscreenZoomPct);
+  } else if (mode === "setRootFolder") {
+    modalTitle.textContent = "Enter password to Set Default Folder:";
+    modalFsZoomRow.style.display = "none";
+  } else {
+    modalTitle.textContent = `Enter password to ${App.zoomLocked ? "UNLOCK" : "LOCK"} adjustments:`;
+    modalFsZoomRow.style.display = "none";
+  }
+
+  modalOverlay.style.display = "flex";
+  modalPwdInput.focus();
+}
+
+function closePasswordModal() {
+  modalOverlay.style.display = "none";
+  modalFsZoomRow.style.display = "none";
+}
+
+btnZoomLock.addEventListener("click", () => openPasswordModal("lock"));
+document.getElementById("btnSetFsZoom").addEventListener("click", () => openPasswordModal("fullscreenZoom"));
+
+async function confirmModalAction() {
+  if (modalPwdInput.value !== App.zoomPassword) {
+    alert("Incorrect password.");
+    return;
+  }
+
+  if (App.modalMode === "setRootFolder") {
+    closePasswordModal();
+    await pickAndSetDefaultRootFolderConfirmed();
+    return;
+  }
+
+  if (App.modalMode === "fullscreenZoom") {
+    const rawPct = modalFsZoomInput.value.replace("%", "").trim();
+    const pct = parseFloat(rawPct);
+    if (isNaN(pct) || pct <= 0) {
+      alert("Please enter a valid full screen zoom percentage (e.g., 65.00 or 77.13).");
+      modalFsZoomInput.focus();
+      return;
+    }
+    const clamped = clampPct(pct);
+    saveFullscreenZoomPct(clamped);
+    closePasswordModal();
+    setZoomAndLock(clamped, true, true);
+    return;
+  }
+
+  const nextLocked = !App.zoomLocked;
+  const currentPct = getCurrentZoomPct();
+  setZoomAndLock(currentPct, nextLocked, nextLocked);
+  closePasswordModal();
+}
+
+document.getElementById("modalOkBtn").addEventListener("click", confirmModalAction);
+document.getElementById("modalCancelBtn").addEventListener("click", closePasswordModal);
+modalPwdInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (App.modalMode === "fullscreenZoom") {
+      modalFsZoomInput.focus();
+    } else {
+      confirmModalAction();
+    }
+  }
+  if (e.key === "Escape") closePasswordModal();
+});
+modalFsZoomInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    confirmModalAction();
+  }
+  if (e.key === "Escape") closePasswordModal();
+});
+
+// ==============================================================================
+// KEYBOARD & TV REMOTE SHORTCUTS
+// ==============================================================================
+window.addEventListener("keydown", (e) => {
+  const activeInput = [zoomInput, widthInput, lengthInput, modalPwdInput, modalFsZoomInput].includes(document.activeElement);
+  if (modalOverlay.style.display === "flex" || activeInput) return;
+
+  const panStep = 60;
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); triggerOpenFolderAction(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); fileInput.value = ""; fileInput.click(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); triggerCleanPrint(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "l") { e.preventDefault(); btnZoomLock.click(); }
+  else if (e.key === "PageUp" || e.key === "ChannelUp") { e.preventDefault(); openAdjacentFile(-1); }
+  else if (e.key === "PageDown" || e.key === "ChannelDown") { e.preventDefault(); openAdjacentFile(1); }
+  else if (e.key === "+" || e.key === "=") { zoomByFactor(1.25); }
+  else if (e.key === "-") { zoomByFactor(1.0 / 1.25); }
+
+  // Width & Length Shortcuts
+  else if (e.key === "]" && !e.shiftKey) { adjustAxisScale('length', 1.0); }
+  else if (e.key === "[" && !e.shiftKey) { adjustAxisScale('length', -1.0); }
+  else if (e.key === "}" || (e.key === "]" && e.shiftKey)) { adjustAxisScale('width', 1.0); }
+  else if (e.key === "{" || (e.key === "[" && e.shiftKey)) { adjustAxisScale('width', -1.0); }
+
+  else if (e.key === "F11") { e.preventDefault(); toggleFullScreen(); }
+  else if (e.key === "Escape" && App.fullScreenMode) { toggleFullScreen(); }
+  else if (e.key.toLowerCase() === "e") { toggleExplorerPanel(); }
+  else if (e.key.toLowerCase() === "c") { startOverlayTwoFilePicker(); }
+  else if (e.key.toLowerCase() === "t") { btnTheme.click(); }
+  else if (e.key.toLowerCase() === "l") { cycleLineThickness(); }
+  else if (e.key.toLowerCase() === "r" && e.shiftKey) { rotateDrawing(180); }
+  else if (e.key.toLowerCase() === "r") { rotateDrawing(90); }
+  else if (e.key.toLowerCase() === "u") { cycleRulerMode(); }
+  else if (e.key.toLowerCase() === "m") { btnMeasure.click(); }
+
+  // D-Pad Panning
+  else if (document.activeElement === document.body) {
+    if (e.key === "ArrowLeft")  { App.offsetX += panStep; renderCanvas(); }
+    if (e.key === "ArrowRight") { App.offsetX -= panStep; renderCanvas(); }
+    if (e.key === "ArrowUp")    { App.offsetY += panStep; renderCanvas(); }
+    if (e.key === "ArrowDown")  { App.offsetY -= panStep; renderCanvas(); }
+  }
+});
+
+// Initialization
+App.fullscreenZoomPct = loadSavedFullscreenZoomPct();
+btnTheme.textContent = getThemeColors().label;
+btnThickness.textContent = `Line: ${getCurrentLineWidth()}px`;
+resizeCanvas();
+setZoomAndLock(loadSavedLockedZoomPct(), true, false);
+initBuiltInExplorer();
+</script>
+</body>
+</html>
