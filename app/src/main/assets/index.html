@@ -1037,6 +1037,19 @@ window.onAndroidFolderError = function(msg) {
   alert(msg || "Unable to access Android folder.");
 };
 
+// Top-toolbar Open Folder is an import action, not a change to the protected Explorer root.
+window.onAndroidOpenFolderSelected = async function(payload, folderName = "Selected Folder") {
+  const tree = buildAndroidTreeFromPayload(payload, folderName);
+  const files = [];
+  collectAndroidFilesRecursively(tree, files);
+  const fileObjects = await Promise.all(files.map(item => item.getFile()));
+  if (!fileObjects.length) {
+    alert(`No .PLT / .HPGL / .HPG / .ZIP files found in "${folderName}".`);
+    return;
+  }
+  await handleFileList(fileObjects);
+};
+
 // ==============================================================================
 // PERSISTENT FOLDER HANDLE STORAGE (IndexedDB) FOR BROWSER + ANDROID BRIDGE
 // ==============================================================================
@@ -1104,8 +1117,8 @@ async function ensureDirAccess(dirHandle) {
 }
 
 async function pickAndSetDefaultRootFolderConfirmed() {
-  if (hasAndroidBridge() && typeof window.AndroidBridge.openFolder === "function") {
-    window.AndroidBridge.openFolder();
+  if (hasAndroidBridge() && typeof window.AndroidBridge.setRootFolder === "function") {
+    window.AndroidBridge.setRootFolder();
     return;
   }
 
@@ -1208,13 +1221,11 @@ async function refreshExplorerDirectory(askPermissionIfNeeded = true) {
   const currentNode = Explorer.history[Explorer.historyIndex];
 
   if (currentNode && currentNode.isAndroidNode) {
-    if (hasAndroidBridge() && typeof window.AndroidBridge.refreshFolder === "function") {
-      expPathLabel.textContent = "Refreshing folder...";
-      window.AndroidBridge.refreshFolder();
-      return;
-    }
+    // Android local/SAF/SMB trees are already loaded in memory. Navigation must render
+    // the selected history node instead of reloading the SMB root (which reset the path).
     const pathParts = Explorer.history.slice(0, Explorer.historyIndex + 1).map(n => n.name);
     expPathLabel.textContent = pathParts.join(" \\ ");
+    expPathLabel.title = expPathLabel.textContent;
     renderAndroidDirectoryNode(currentNode.handle);
     return;
   }
@@ -3077,7 +3088,13 @@ btnExpForward.addEventListener("click", async () => {
 });
 
 btnExpRefresh.addEventListener("click", async () => {
-  await refreshExplorerDirectory(true);
+  const currentNode = Explorer.history[Explorer.historyIndex];
+  if (currentNode && currentNode.isAndroidNode && hasAndroidBridge() && typeof window.AndroidBridge.refreshFolder === "function") {
+    expPathLabel.textContent = "Refreshing folder...";
+    window.AndroidBridge.refreshFolder();
+  } else {
+    await refreshExplorerDirectory(true);
+  }
 });
 
 fileInput.addEventListener("change", (e) => handleFileList(e.target.files));

@@ -577,6 +577,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNativeStorageBrowser(currentDir: File, mode: String) {
         if (isFinishing) return
+        if (mode == "files") {
+            showNativeFilePickerWithNavigation(currentDir)
+            return
+        }
 
         val entries = mutableListOf<Pair<String, File?>>()
         val roots = getCandidateStorageRoots()
@@ -611,7 +615,8 @@ class MainActivity : AppCompatActivity() {
 
         val dialogBuilder = AlertDialog.Builder(this)
             .setTitle(
-                if (mode == "folder") "Select Folder: ${currentDir.absolutePath}"
+                if (mode == "folder") "Set Root Folder: ${currentDir.absolutePath}"
+                else if (mode == "openFolder") "Load Folder: ${currentDir.absolutePath}"
                 else "Select File: ${currentDir.absolutePath}"
             )
             .setItems(labels) { dialog, which ->
@@ -632,10 +637,14 @@ class MainActivity : AppCompatActivity() {
                         val cb = filePathCallback
                         filePathCallback = null
                         cb?.onReceiveValue(arrayOf(Uri.fromFile(target)))
-                    } else {
+                    } else if (mode == "folder") {
                         val parentDir = target.parentFile ?: currentDir
                         saveLocalFolder(parentDir)
                         loadLocalFolderToWebView(parentDir, isRefresh = false)
+                    } else {
+                        // Open Folder is a folder-import workflow; clicking a file must not
+                        // silently replace the saved Explorer root.
+                        showNativeStorageBrowser(currentDir, mode)
                     }
                     hideSystemBars()
                 }
@@ -663,9 +672,142 @@ class MainActivity : AppCompatActivity() {
                 loadLocalFolderToWebView(currentDir, isRefresh = false)
                 hideSystemBars()
             }
+        } else if (mode == "openFolder") {
+            dialogBuilder.setPositiveButton("Load Folder") { dialog, _ ->
+                dialog.dismiss()
+                Thread {
+                    val payload = JSONArray()
+                    collectLocalFilesRecursively(currentDir, "", payload)
+                    val json = payload.toString()
+                    val safeName = JSONObject.quote(currentDir.name.ifEmpty { currentDir.absolutePath })
+                    runOnUiThread {
+                        webView.evaluateJavascript(
+                            "window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $safeName)", null
+                        )
+                        hideSystemBars()
+                    }
+                }.start()
+            }
         }
 
         dialogBuilder.show()
+    }
+
+
+    /** Native Open Files dialog with explicit File / Load Folder / Back / Forward actions. */
+    private fun showNativeFilePickerWithNavigation(initialDir: File) {
+        val history = mutableListOf(initialDir)
+        var historyIndex = 0
+        var selected: File? = null
+        lateinit var render: () -> Unit
+
+        fun finishWithFolder(folder: File) {
+            filePathCallback?.onReceiveValue(null)
+            filePathCallback = null
+            Thread {
+                val payload = JSONArray()
+                collectLocalFilesRecursively(folder, "", payload)
+                val json = payload.toString()
+                val safeName = JSONObject.quote(folder.name.ifEmpty { folder.absolutePath })
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $safeName)", null
+                    )
+                    hideSystemBars()
+                }
+            }.start()
+        }
+
+        render = {
+            val current = history[historyIndex]
+            selected = null
+            val root = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(18, 12, 18, 8)
+            }
+            val path = android.widget.TextView(this).apply {
+                text = current.absolutePath
+                textSize = 14f
+                setPadding(4, 4, 4, 10)
+            }
+            val list = android.widget.ListView(this)
+            val rows = mutableListOf<Pair<String, File?>>()
+            current.parentFile?.let { rows.add("⬆️ .. (${it.name.ifEmpty { it.absolutePath }})" to it) }
+            current.listFiles()?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))?.forEach { child ->
+                if (child.name.startsWith(".")) return@forEach
+                if (child.isDirectory) rows.add("📁 ${child.name}" to child)
+                else if (isSupportedPatternFile(child.name)) {
+                    val icon = if (child.name.lowercase().endsWith(".zip")) "🗜️" else "📐"
+                    rows.add("$icon ${child.name}" to child)
+                }
+            }
+            list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, rows.map { it.first })
+            list.choiceMode = android.widget.ListView.CHOICE_MODE_SINGLE
+            list.setOnItemClickListener { _, _, position, _ ->
+                selected = rows[position].second
+                list.setItemChecked(position, true)
+                if (selected?.isDirectory == true) {
+                    val next = selected!!
+                    while (history.size > historyIndex + 1) history.removeAt(history.lastIndex)
+                    history.add(next)
+                    historyIndex++
+                    render()
+                }
+            }
+            root.addView(path)
+            root.addView(list, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+            val actions = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER
+            }
+            lateinit var dialog: AlertDialog
+            fun actionButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+                val button = android.widget.Button(this).apply {
+                    text = label
+                    isEnabled = enabled
+                    setOnClickListener { onClick() }
+                }
+                actions.addView(button, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            actionButton("Load Folder") { dialog.dismiss(); finishWithFolder(selected?.takeIf { it.isDirectory } ?: current) }
+            actionButton("File") {
+                val file = selected
+                if (file != null && file.isFile && isSupportedPatternFile(file.name)) {
+                    filePathCallback?.onReceiveValue(arrayOf(Uri.fromFile(file)))
+                    filePathCallback = null
+                    dialog.dismiss()
+                    hideSystemBars()
+                } else {
+                    android.widget.Toast.makeText(this, "Select a PLT / HPGL / ZIP file first.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            actionButton("Back", historyIndex > 0) {
+                historyIndex = (historyIndex - 1).coerceAtLeast(0)
+                dialog.dismiss(); render()
+            }
+            actionButton("Forward", historyIndex < history.lastIndex) {
+                historyIndex = (historyIndex + 1).coerceAtMost(history.lastIndex)
+                dialog.dismiss(); render()
+            }
+            actionButton("Cancel") {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = null
+                dialog.dismiss()
+                hideSystemBars()
+            }
+            root.addView(actions)
+            dialog = AlertDialog.Builder(this).setTitle("Open Files / Folder").setView(root).create()
+            dialog.setOnCancelListener {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = null
+                hideSystemBars()
+            }
+            dialog.show()
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), (resources.displayMetrics.heightPixels * 0.88).toInt())
+        }
+        render()
     }
 
     private fun showStorageRootChooser(mode: String) {
@@ -885,10 +1027,18 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge {
         @JavascriptInterface
+        // Toolbar Open Folder: import the chosen directory without changing the saved Explorer root.
         fun openFolder() {
             runOnUiThread {
-                showExplorerPopupChooser("folder")
+                if (!hasStorageReadPermission()) requestStoragePermissionForBrowser("openFolder")
+                else showNativeStorageBrowser(getInitialBrowserDirectory(), "openFolder")
             }
+        }
+
+        // Protected Explorer root selection remains a separate operation.
+        @JavascriptInterface
+        fun setRootFolder() {
+            runOnUiThread { showExplorerPopupChooser("folder") }
         }
 
         @JavascriptInterface
