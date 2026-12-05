@@ -214,6 +214,10 @@
     gap: 3px;
   }
 
+  .adjust-calibration-hidden {
+    display: none !important;
+  }
+
   .control-label {
     font-size: 12px;
     color: #aaa;
@@ -641,7 +645,7 @@
     <div class="sep"></div>
 
     <!-- Zoom Control -->
-    <div class="control-group">
+    <div id="calZoomGroup" class="control-group adjust-calibration-control">
       <button id="btnZoomOut" tabindex="5" title="Zoom Out (-)">-</button>
       <input type="text" id="zoomInput" class="num-input" tabindex="6" value="77.00" title="Custom Zoom %">
       <span class="control-label">Zoom %</span>
@@ -649,10 +653,10 @@
       <button id="btnSetZoom" tabindex="8">Set</button>
     </div>
 
-    <div class="sep"></div>
+    <div id="calSep1" class="sep adjust-calibration-control"></div>
 
     <!-- Width Adjust Control -->
-    <div class="control-group">
+    <div id="calWidthGroup" class="control-group adjust-calibration-control">
       <button id="btnWidthDec" tabindex="9" title="Decrease Width (Shift+[)">W-</button>
       <input type="text" id="widthInput" class="num-input" tabindex="10" value="100.0" title="Width Scale %">
       <span class="control-label">Width %</span>
@@ -660,10 +664,10 @@
       <button id="btnSetWidth" tabindex="12">Set</button>
     </div>
 
-    <div class="sep"></div>
+    <div id="calSep2" class="sep adjust-calibration-control"></div>
 
     <!-- Length/Height Adjust Control -->
-    <div class="control-group">
+    <div id="calLengthGroup" class="control-group adjust-calibration-control">
       <button id="btnLengthDec" tabindex="13" title="Decrease Length ([)">L-</button>
       <input type="text" id="lengthInput" class="num-input" tabindex="14" value="100.0" title="Length Scale %">
       <span class="control-label">Length %</span>
@@ -671,8 +675,8 @@
       <button id="btnSetLength" tabindex="16">Set</button>
     </div>
 
-    <div class="sep"></div>
-    <button id="btnResetScale" tabindex="17" title="Reset Scale/Aspect Ratio">Reset 100%</button>
+    <div id="calSep3" class="sep adjust-calibration-control"></div>
+    <button id="btnResetScale" class="adjust-calibration-control" tabindex="17" title="Reset Scale/Aspect Ratio">Reset 100%</button>
     <button id="btnZoomLock" tabindex="18" title="Lock/Unlock Adjustments (Ctrl+L)">Lock Adjust</button>
     <div class="sep"></div>
     <button id="btnTheme" tabindex="19" title="Cycle Theme (T)">BG: Black / White</button>
@@ -1303,6 +1307,9 @@ function renderExplorerEntries() {
     const row = document.createElement("div");
     row.className = "exp-item" + (idx === Explorer.selectedIndex ? " selected" : "");
     row.title = item.name;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-label", item.kind === "directory" ? `Folder ${item.name}` : `File ${item.name}`);
 
     let icon = "📄";
     if (item.kind === "directory") icon = "📁";
@@ -1319,10 +1326,28 @@ function renderExplorerEntries() {
       renderExplorerEntries();
     });
 
+    // Keyboard / Android TV remote support: D-pad selects rows; Enter opens folders/files.
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const nextIndex = Math.max(0, Math.min(Explorer.entries.length - 1,
+          Explorer.selectedIndex + (e.key === "ArrowDown" ? 1 : -1)));
+        Explorer.selectedIndex = nextIndex;
+        renderExplorerEntries();
+        const nextRow = expItemsList.querySelectorAll(".exp-item")[nextIndex];
+        if (nextRow) nextRow.focus();
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        Explorer.selectedIndex = idx;
+        row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      }
+    });
+
     row.addEventListener("dblclick", async () => {
       Explorer.selectedIndex = idx;
       if (item.kind === "directory") {
-        // Folder navigation is performed with the explicit Enter button.
+        // Support mouse double-click as well as Enter button / keyboard / remote navigation.
+        await enterSelectedExplorerFolder();
         return;
       } else {
         const fileObj = await getExplorerFile(item);
@@ -1724,6 +1749,12 @@ function loadSavedFullscreenZoomPct() {
 
 function syncZoomLockUI() {
   const disabled = App.zoomLocked;
+  // Hide the complete calibration control block while adjustments are locked.
+  // The Lock Adjust button remains visible so the user can unlock with the password.
+  document.querySelectorAll(".adjust-calibration-control").forEach((el) => {
+    el.classList.toggle("adjust-calibration-hidden", disabled);
+    el.setAttribute("aria-hidden", disabled ? "true" : "false");
+  });
   zoomInput.disabled = disabled;
   btnSetZoom.disabled = disabled;
   btnZoomIn.disabled = disabled;
