@@ -790,7 +790,7 @@ class MainActivity : AppCompatActivity() {
                 b("Enter"){val f=selected;if(f?.isDirectory==true){history.add(f.toString());index++;dlg.dismiss();render()}}
                 b("Back",index>0){index--;dlg.dismiss();render()}; b("Forward",index<history.lastIndex){index++;dlg.dismiss();render()}; b("Cancel"){filePathCallback?.onReceiveValue(null);filePathCallback=null;dlg.dismiss();hideSystemBars()}
                 root.addView(bar); dlg=AlertDialog.Builder(this).setTitle("SMB: $current").setView(root).create();dlg.setOnCancelListener{filePathCallback?.onReceiveValue(null);filePathCallback=null;hideSystemBars()};dlg.show();dlg.window?.setLayout((resources.displayMetrics.widthPixels*.96).toInt(),(resources.displayMetrics.heightPixels*.88).toInt())
-            } } } catch(e:Exception){showSmbError("SMB folder navigation failed: ${e.message}")} }.start()
+            } } catch(e:Exception){showSmbError("SMB folder navigation failed: ${e.message}")} }.start()
         }
         render()
     }
