@@ -582,7 +582,71 @@ class MainActivity : AppCompatActivity() {
         return getCandidateStorageRoots().firstOrNull() ?: File("/storage/emulated/0")
     }
 
+    /** Root-folder picker with explicit Enter navigation (single click only selects). */
+    private fun showNativeRootFolderBrowser(initialDir: File) {
+        val history = mutableListOf(initialDir)
+        var historyIndex = 0
+        var selected: File? = null
+        lateinit var render: () -> Unit
+        render = {
+            val current = history[historyIndex]
+            selected = null
+            val root = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(18, 12, 18, 8)
+            }
+            root.addView(android.widget.TextView(this).apply {
+                text = current.absolutePath
+                textSize = 14f
+                setPadding(4, 4, 4, 10)
+            })
+            val rows = mutableListOf<File>()
+            current.parentFile?.takeIf { current.absolutePath != "/" && current.absolutePath != "/storage" }?.let { rows.add(it) }
+            current.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
+                ?.sortedBy { it.name.lowercase() }?.let { rows.addAll(it) }
+            val labels = rows.map { f ->
+                if (f == current.parentFile) "⬆️ .. (${f.name.ifEmpty { f.absolutePath }})" else "📁 ${f.name}"
+            }
+            val list = android.widget.ListView(this)
+            list.choiceMode = android.widget.ListView.CHOICE_MODE_SINGLE
+            list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, labels)
+            list.setOnItemClickListener { _, _, position, _ -> selected = rows[position]; list.setItemChecked(position, true) }
+            root.addView(list, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+
+            val bar = android.widget.LinearLayout(this).apply { gravity = android.view.Gravity.CENTER }
+            lateinit var dlg: AlertDialog
+            fun button(label: String, enabled: Boolean = true, action: () -> Unit) {
+                bar.addView(android.widget.Button(this).apply {
+                    text = label; isEnabled = enabled; setOnClickListener { action() }
+                }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            button("Enter") {
+                val folder = selected
+                if (folder?.isDirectory == true) {
+                    while (history.size > historyIndex + 1) history.removeAt(history.lastIndex)
+                    history.add(folder); historyIndex++; dlg.dismiss(); render()
+                } else android.widget.Toast.makeText(this, "Select a folder first.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            button("Back", historyIndex > 0) { historyIndex--; dlg.dismiss(); render() }
+            button("Forward", historyIndex < history.lastIndex) { historyIndex++; dlg.dismiss(); render() }
+            button("Use This Folder") {
+                dlg.dismiss()
+                saveLocalFolder(current)
+                loadLocalFolderToWebView(current, isRefresh = false)
+                hideSystemBars()
+            }
+            button("Cancel") { dlg.dismiss(); hideSystemBars() }
+            root.addView(bar)
+            dlg = AlertDialog.Builder(this).setTitle("Set Root Folder").setView(root).create()
+            dlg.setOnCancelListener { hideSystemBars() }
+            dlg.show()
+            dlg.window?.setLayout((resources.displayMetrics.widthPixels * .96).toInt(), (resources.displayMetrics.heightPixels * .88).toInt())
+        }
+        render()
+    }
+
     private fun showNativeStorageBrowser(currentDir: File, mode: String) {
+        if (mode == "folder") { showNativeRootFolderBrowser(currentDir); return }
         if (isFinishing) return
         if (mode == "files") {
             showNativeFilePickerWithNavigation(currentDir)
@@ -684,7 +748,7 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
                 val hasSubfolders = currentDir.listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true
                 fun load(include: Boolean) { Thread { val payload=JSONArray(); if(include) collectLocalFilesRecursively(currentDir,"",payload) else collectLocalFilesDirect(currentDir,"",payload); val json=payload.toString(); val safeName=JSONObject.quote(currentDir.name.ifEmpty{currentDir.absolutePath}); runOnUiThread { webView.evaluateJavascript("window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $safeName)",null); hideSystemBars() } }.start() }
-                if (hasSubfolders) AlertDialog.Builder(this).setTitle("Load folder contents").setMessage("Subfolders are available. Include files from subfolders too?").setPositiveButton("Include Subfolder Data"){_,_->load(true)}.setNegativeButton("Exclude Subfolder Data"){_,_->load(false)}.show() else load(false)
+                if (hasSubfolders) AlertDialog.Builder(this).setTitle("Load folder contents").setMessage("Subfolders are available. Include files from subfolders too?").setPositiveButton("Open With Subfolder"){_,_->load(true)}.setNegativeButton("Open Without Subfolder"){_,_->load(false)}.setNeutralButton("Cancel"){dialog,_->dialog.dismiss();hideSystemBars()}.show() else load(false)
             }
         }
 
@@ -713,8 +777,9 @@ class MainActivity : AppCompatActivity() {
             }
             if (subfolders) AlertDialog.Builder(this).setTitle("Load folder contents")
                 .setMessage("Subfolders are available. Include files from subfolders too?")
-                .setPositiveButton("Include Subfolder Data") { _, _ -> load(true) }
-                .setNegativeButton("Exclude Subfolder Data") { _, _ -> load(false) }
+                .setPositiveButton("Open With Subfolder") { _, _ -> load(true) }
+                .setNegativeButton("Open Without Subfolder") { _, _ -> load(false) }
+                .setNeutralButton("Cancel") { dialog, _ -> dialog.dismiss(); hideSystemBars() }
                 .setOnCancelListener { hideSystemBars() }.show()
             else load(false)
         }
@@ -773,7 +838,7 @@ class MainActivity : AppCompatActivity() {
         fun chooseFolder(folder:SmbFile) {
             Thread { try { val hasSub=folder.listFiles().any{it.isDirectory}; runOnUiThread {
                 val load={ include:Boolean -> loadRemoteFolder(folder,include) }
-                if(hasSub) AlertDialog.Builder(this).setTitle("Load folder contents").setMessage("Subfolders are available. Include files from subfolders too?").setPositiveButton("Include Subfolder Data"){_,_->load(true)}.setNegativeButton("Exclude Subfolder Data"){_,_->load(false)}.show()
+                if(hasSub) AlertDialog.Builder(this).setTitle("Load folder contents").setMessage("Subfolders are available. Include files from subfolders too?").setPositiveButton("Open With Subfolder"){_,_->load(true)}.setNegativeButton("Open Without Subfolder"){_,_->load(false)}.setNeutralButton("Cancel"){dialog,_->dialog.dismiss();hideSystemBars()}.show()
                 else load(false)
             } } catch(e:Exception){ showSmbError("Unable to inspect SMB folder: ${e.message}") } }.start()
         }

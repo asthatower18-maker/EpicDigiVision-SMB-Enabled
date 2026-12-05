@@ -1460,12 +1460,37 @@ async function handleExplorerLoadFolderClick() {
     await handleFileList(collected);
   };
   if (hasSubfolders) {
-    const include = confirm(`Subfolders are available in "${target.name}".
-
-OK = Include subfolder data
-Cancel = Exclude subfolder data`);
-    await load(include);
+    const choice = await showExplorerSubfolderChoice(target.name);
+    if (choice === null) return; // Cancel must leave the current drawing and queue untouched.
+    await load(choice);
   } else await load(false);
+}
+
+function showExplorerSubfolderChoice(folderName) {
+  return new Promise(resolve => {
+    const overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px;";
+    const panel = document.createElement("div");
+    panel.style.cssText = "background:#333;color:#fff;border:1px solid #777;border-radius:10px;padding:22px;max-width:560px;width:100%;box-shadow:0 8px 32px #000;";
+    const title = document.createElement("div");
+    title.textContent = "Load folder contents";
+    title.style.cssText = "font-size:20px;font-weight:bold;margin-bottom:12px;";
+    const message = document.createElement("div");
+    message.textContent = `Subfolders are available in "${folderName}". Choose whether to include their files.`;
+    message.style.cssText = "font-size:16px;line-height:1.45;margin-bottom:20px;";
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;";
+    const finish = value => { overlay.remove(); resolve(value); };
+    [["Open With Subfolder", true], ["Open Without Subfolder", false], ["Cancel", null]].forEach(([label, value]) => {
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.style.cssText = "padding:10px 14px;border:1px solid #777;border-radius:6px;background:#454545;color:#fff;font-size:14px;";
+      button.addEventListener("click", () => finish(value));
+      actions.appendChild(button);
+    });
+    panel.append(title, message, actions); overlay.appendChild(panel); document.body.appendChild(overlay);
+    overlay.addEventListener("click", event => { if (event.target === overlay) finish(null); });
+  });
 }
 
 function toggleExplorerPanel(forceState = null) {
