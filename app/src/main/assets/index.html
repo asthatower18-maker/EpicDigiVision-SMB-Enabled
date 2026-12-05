@@ -1433,42 +1433,39 @@ async function collectBrowserFilesRecursively(directoryHandle, outFiles) {
 async function handleExplorerLoadFolderClick() {
   const currentNode = Explorer.history[Explorer.historyIndex];
   if (!currentNode || !currentNode.handle) {
-    if (hasAndroidBridge() && typeof window.AndroidBridge.openFolder === "function") {
-      window.AndroidBridge.openFolder();
-      return;
-    }
-    folderInput.value = "";
-    folderInput.click();
-    return;
+    if (hasAndroidBridge() && typeof window.AndroidBridge.openFolder === "function") { window.AndroidBridge.openFolder(); return; }
+    folderInput.value = ""; folderInput.click(); return;
   }
-
-  if (currentNode.isAndroidNode) {
-    const selected = Explorer.entries[Explorer.selectedIndex];
-    const targetNode = (selected && selected.kind === "directory") ? getExplorerDirectoryNode(selected) : currentNode.handle;
-    const rawEntries = [];
-    collectAndroidFilesRecursively(targetNode, rawEntries);
-    const fileObjs = await Promise.all(rawEntries.map(f => f.getFile()));
-    if (fileObjs.length === 0) {
-      alert(`No .PLT or .ZIP files found inside "${targetNode.name}".`);
-      return;
-    }
-    await handleFileList(fileObjs);
-    return;
-  }
-
   const selected = Explorer.entries[Explorer.selectedIndex];
-  const targetDirHandle = (selected && selected.kind === "directory") ? getExplorerDirectoryNode(selected) : currentNode.handle;
-  await ensureDirAccess(targetDirHandle);
+  const target = (selected && selected.kind === "directory") ? getExplorerDirectoryNode(selected) : currentNode.handle;
+  const androidNode = currentNode.isAndroidNode || isAndroidExplorerNode(target);
+  let hasSubfolders = false;
+  if (androidNode) hasSubfolders = (target.childrenMap?.size || 0) > 0;
+  else { for await (const [name, handle] of target.entries()) { if (handle.kind === "directory") { hasSubfolders = true; break; } } }
 
-  const collectedFiles = [];
-  await collectBrowserFilesRecursively(targetDirHandle, collectedFiles);
+  const load = async (includeSubfolders) => {
+    if (androidNode) {
+      const files = [];
+      if (includeSubfolders) collectAndroidFilesRecursively(target, files);
+      else for (const f of (target.files || [])) files.push(f);
+      const fileObjs = await Promise.all(files.map(f => f.getFile()));
+      if (!fileObjs.length) { alert(`No .PLT / .ZIP files found inside "${target.name}".`); return; }
+      await handleFileList(fileObjs); return;
+    }
+    await ensureDirAccess(target);
+    const collected = [];
+    if (includeSubfolders) await collectBrowserFilesRecursively(target, collected);
+    else { for await (const [name, handle] of target.entries()) { if (handle.kind === "file" && /\.(plt|hpgl|hpg|zip)$/i.test(name)) collected.push(await handle.getFile()); } }
+    if (!collected.length) { alert(`No .PLT / .ZIP files found inside "${target.name}".`); return; }
+    await handleFileList(collected);
+  };
+  if (hasSubfolders) {
+    const include = confirm(`Subfolders are available in "${target.name}".
 
-  if (collectedFiles.length === 0) {
-    alert(`No .PLT or .ZIP files found inside "${targetDirHandle.name}".`);
-    return;
-  }
-
-  await handleFileList(collectedFiles);
+OK = Include subfolder data
+Cancel = Exclude subfolder data`);
+    await load(include);
+  } else await load(false);
 }
 
 function toggleExplorerPanel(forceState = null) {

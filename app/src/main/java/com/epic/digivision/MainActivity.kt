@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private val smbFiles = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var smbRootUrl: String? = null
     private var smbContext: CIFSContext? = null
+    private var pendingSmbBrowserMode: String? = null
 
     private val filePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -214,7 +215,14 @@ class MainActivity : AppCompatActivity() {
                     .putString(KEY_SMB_USER, user).putString(KEY_SMB_PASS, password).apply()
                 val safeName = JSONObject.quote(share)
                 val json = payload.toString()
-                runOnUiThread { webView.evaluateJavascript("window.onAndroidFolderSelected && window.onAndroidFolderSelected($json, $safeName)", null) }
+                val pickerMode = pendingSmbBrowserMode
+                pendingSmbBrowserMode = null
+                runOnUiThread {
+                    when (pickerMode) {
+                        "files", "openFolder" -> showNativeSmbBrowser(rootUrl, pickerMode)
+                        else -> webView.evaluateJavascript("window.onAndroidFolderSelected && window.onAndroidFolderSelected($json, $safeName)", null)
+                    }
+                }
             } catch (e: Exception) {
                 showSmbError("SMB connection failed: ${e.message ?: "Check IP, share name, username and password."}")
             }
@@ -336,9 +344,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        if (mode == "folder") {
-            choices.add(0, ExplorerChoice("🌐 Connect PC Shared Folder (SMB)", null, isBuiltInLocal = false))
-        }
+        choices.add(0, ExplorerChoice("🌐 Connect PC Shared Folder (SMB)", null, isBuiltInLocal = false))
 
         // Always include built-in local/USB explorer option
         choices.add(
@@ -372,6 +378,7 @@ class MainActivity : AppCompatActivity() {
                 val chosen = choices[which]
 
                 if (chosen.label.startsWith("🌐 Connect PC Shared Folder")) {
+                    pendingSmbBrowserMode = mode
                     showSmbConnectionDialog()
                     return@setItems
                 }
@@ -675,18 +682,9 @@ class MainActivity : AppCompatActivity() {
         } else if (mode == "openFolder") {
             dialogBuilder.setPositiveButton("Load Folder") { dialog, _ ->
                 dialog.dismiss()
-                Thread {
-                    val payload = JSONArray()
-                    collectLocalFilesRecursively(currentDir, "", payload)
-                    val json = payload.toString()
-                    val safeName = JSONObject.quote(currentDir.name.ifEmpty { currentDir.absolutePath })
-                    runOnUiThread {
-                        webView.evaluateJavascript(
-                            "window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $safeName)", null
-                        )
-                        hideSystemBars()
-                    }
-                }.start()
+                val hasSubfolders = currentDir.listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true
+                fun load(include: Boolean) { Thread { val payload=JSONArray(); if(include) collectLocalFilesRecursively(currentDir,"",payload) else collectLocalFilesDirect(currentDir,"",payload); val json=payload.toString(); val safeName=JSONObject.quote(currentDir.name.ifEmpty{currentDir.absolutePath}); runOnUiThread { webView.evaluateJavascript("window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $safeName)",null); hideSystemBars() } }.start() }
+                if (hasSubfolders) AlertDialog.Builder(this).setTitle("Load folder contents").setMessage("Subfolders are available. Include files from subfolders too?").setPositiveButton("Include Subfolder Data"){_,_->load(true)}.setNegativeButton("Exclude Subfolder Data"){_,_->load(false)}.show() else load(false)
             }
         }
 
@@ -694,118 +692,105 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    /** Native Open Files dialog with explicit File / Load Folder / Back / Forward actions. */
+    /** Open Files browser: selection is single-click; Enter navigates into a folder. */
     private fun showNativeFilePickerWithNavigation(initialDir: File) {
         val history = mutableListOf(initialDir)
         var historyIndex = 0
         var selected: File? = null
         lateinit var render: () -> Unit
-
-        fun finishWithFolder(folder: File) {
+        fun finishFolder(folder: File) {
             filePathCallback?.onReceiveValue(null)
             filePathCallback = null
+            val subfolders = folder.listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true
+            val load = { include: Boolean ->
+                Thread {
+                    val payload = JSONArray()
+                    if (include) collectLocalFilesRecursively(folder, "", payload)
+                    else collectLocalFilesDirect(folder, "", payload)
+                    val json = payload.toString(); val name = JSONObject.quote(folder.name.ifEmpty { folder.absolutePath })
+                    runOnUiThread { webView.evaluateJavascript("window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $name)", null); hideSystemBars() }
+                }.start()
+            }
+            if (subfolders) AlertDialog.Builder(this).setTitle("Load folder contents")
+                .setMessage("Subfolders are available. Include files from subfolders too?")
+                .setPositiveButton("Include Subfolder Data") { _, _ -> load(true) }
+                .setNegativeButton("Exclude Subfolder Data") { _, _ -> load(false) }
+                .setOnCancelListener { hideSystemBars() }.show()
+            else load(false)
+        }
+        render = {
+            val current = history[historyIndex]; selected = null
+            val root = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(18,12,18,8) }
+            root.addView(android.widget.TextView(this).apply { text=current.absolutePath; textSize=14f; setPadding(4,4,4,10) })
+            val list = android.widget.ListView(this)
+            val rows = mutableListOf<File>()
+            current.listFiles()?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))?.forEach { f -> if (!f.name.startsWith(".") && (f.isDirectory || isSupportedPatternFile(f.name))) rows.add(f) }
+            list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, rows.map { (if(it.isDirectory) "📁 " else "📄 ")+it.name })
+            list.choiceMode = android.widget.ListView.CHOICE_MODE_SINGLE
+            list.setOnItemClickListener { _,_,pos,_ -> selected=rows[pos]; list.setItemChecked(pos,true) }
+            root.addView(list, android.widget.LinearLayout.LayoutParams(-1,0,1f))
+            val actions=android.widget.LinearLayout(this).apply { gravity=android.view.Gravity.CENTER; orientation=android.widget.LinearLayout.HORIZONTAL }
+            lateinit var dialog: AlertDialog
+            fun btn(label:String, enabled:Boolean=true, action:()->Unit) { actions.addView(android.widget.Button(this).apply { text=label; isEnabled=enabled; setOnClickListener { action() } }, android.widget.LinearLayout.LayoutParams(0,-2,1f)) }
+            btn("Load All File") { dialog.dismiss(); finishFolder(selected?.takeIf{it.isDirectory} ?: current) }
+            btn("Single File") { val f=selected; if(f?.isFile==true && isSupportedPatternFile(f.name)){ filePathCallback?.onReceiveValue(arrayOf(Uri.fromFile(f))); filePathCallback=null; dialog.dismiss(); hideSystemBars() } else android.widget.Toast.makeText(this,"Select one PLT / HPGL / ZIP file.",0).show() }
+            btn("Enter") { val f=selected; if(f?.isDirectory==true){ while(history.size>historyIndex+1) history.removeAt(history.lastIndex); history.add(f); historyIndex++; dialog.dismiss(); render() } }
+            btn("Back", historyIndex>0) { historyIndex--; dialog.dismiss(); render() }
+            btn("Forward", historyIndex<history.lastIndex) { historyIndex++; dialog.dismiss(); render() }
+            btn("Cancel") { filePathCallback?.onReceiveValue(null); filePathCallback=null; dialog.dismiss(); hideSystemBars() }
+            root.addView(actions)
+            dialog=AlertDialog.Builder(this).setTitle("Open Files / Folder").setView(root).create()
+            dialog.setOnCancelListener { filePathCallback?.onReceiveValue(null); filePathCallback=null; hideSystemBars() }
+            dialog.show(); dialog.window?.setLayout((resources.displayMetrics.widthPixels*.96).toInt(),(resources.displayMetrics.heightPixels*.88).toInt())
+        }
+        render()
+    }
+
+    private fun collectLocalFilesDirect(directory: File, relative: String, out: JSONArray) {
+        directory.listFiles()?.forEach { child ->
+            if (child.name.startsWith(".")) return@forEach
+            if (child.isFile && isSupportedPatternFile(child.name)) out.put(JSONObject().apply { put("name",child.name); put("relativePath",if(relative.isEmpty()) child.name else "$relative/${child.name}"); put("uri",Uri.fromFile(child).toString()) })
+        }
+    }
+
+    /** Authenticated SMB browser used by both Open Files and Open Folder dialogs. */
+    private fun showNativeSmbBrowser(startUrl: String, mode: String) {
+        val context = smbContext ?: return showSmbError("SMB session expired. Please reconnect.")
+        val history = mutableListOf(startUrl); var index=0; var selected:SmbFile?=null
+        lateinit var render:()->Unit
+        fun loadRemoteFolder(folder:SmbFile, include:Boolean) {
             Thread {
-                val payload = JSONArray()
-                collectLocalFilesRecursively(folder, "", payload)
-                val json = payload.toString()
-                val safeName = JSONObject.quote(folder.name.ifEmpty { folder.absolutePath })
-                runOnUiThread {
-                    webView.evaluateJavascript(
-                        "window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $safeName)", null
-                    )
-                    hideSystemBars()
-                }
+                val payload=JSONArray()
+                fun walk(dir:SmbFile, rel:String) { dir.listFiles().forEach { f -> val nm=f.name.trim().trimEnd('/').substringAfterLast('/'); if(nm.isBlank()||nm=="."||nm=="..") return@forEach
+                    val path=if(rel.isEmpty()) nm else "$rel/$nm"
+                    if(f.isDirectory) { if(include) { payload.put(JSONObject().put("name",nm).put("relativePath",path).put("kind","directory")); walk(f,path) } }
+                    else if(isSupportedPatternFile(nm)) { val token=UUID.randomUUID().toString(); smbFiles[token]=f.toString(); payload.put(JSONObject().put("name",nm.substringBeforeLast(';')).put("relativePath",path.substringBeforeLast(';')).put("uri","smbfile://$token")) }
+                } }
+                try { walk(folder,""); val json=payload.toString(); val name=JSONObject.quote(folder.name.trimEnd('/')); runOnUiThread { webView.evaluateJavascript("window.onAndroidOpenFolderSelected && window.onAndroidOpenFolderSelected($json, $name)",null); hideSystemBars() } }
+                catch(e:Exception){ showSmbError("Unable to load SMB folder: ${e.message}") }
             }.start()
         }
-
-        render = {
-            val current = history[historyIndex]
-            selected = null
-            val root = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(18, 12, 18, 8)
-            }
-            val path = android.widget.TextView(this).apply {
-                text = current.absolutePath
-                textSize = 14f
-                setPadding(4, 4, 4, 10)
-            }
-            val list = android.widget.ListView(this)
-            val rows = mutableListOf<Pair<String, File?>>()
-            current.parentFile?.let { rows.add("⬆️ .. (${it.name.ifEmpty { it.absolutePath }})" to it) }
-            current.listFiles()?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))?.forEach { child ->
-                if (child.name.startsWith(".")) return@forEach
-                if (child.isDirectory) rows.add("📁 ${child.name}" to child)
-                else if (isSupportedPatternFile(child.name)) {
-                    val icon = if (child.name.lowercase().endsWith(".zip")) "🗜️" else "📐"
-                    rows.add("$icon ${child.name}" to child)
-                }
-            }
-            list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, rows.map { it.first })
-            list.choiceMode = android.widget.ListView.CHOICE_MODE_SINGLE
-            list.setOnItemClickListener { _, _, position, _ ->
-                selected = rows[position].second
-                list.setItemChecked(position, true)
-                if (selected?.isDirectory == true) {
-                    val next = selected!!
-                    while (history.size > historyIndex + 1) history.removeAt(history.lastIndex)
-                    history.add(next)
-                    historyIndex++
-                    render()
-                }
-            }
-            root.addView(path)
-            root.addView(list, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            ))
-            val actions = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER
-            }
-            lateinit var dialog: AlertDialog
-            fun actionButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-                val button = android.widget.Button(this).apply {
-                    text = label
-                    isEnabled = enabled
-                    setOnClickListener { onClick() }
-                }
-                actions.addView(button, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            }
-            actionButton("Load Folder") { dialog.dismiss(); finishWithFolder(selected?.takeIf { it.isDirectory } ?: current) }
-            actionButton("File") {
-                val file = selected
-                if (file != null && file.isFile && isSupportedPatternFile(file.name)) {
-                    filePathCallback?.onReceiveValue(arrayOf(Uri.fromFile(file)))
-                    filePathCallback = null
-                    dialog.dismiss()
-                    hideSystemBars()
-                } else {
-                    android.widget.Toast.makeText(this, "Select a PLT / HPGL / ZIP file first.", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-            actionButton("Back", historyIndex > 0) {
-                historyIndex = (historyIndex - 1).coerceAtLeast(0)
-                dialog.dismiss(); render()
-            }
-            actionButton("Forward", historyIndex < history.lastIndex) {
-                historyIndex = (historyIndex + 1).coerceAtMost(history.lastIndex)
-                dialog.dismiss(); render()
-            }
-            actionButton("Cancel") {
-                filePathCallback?.onReceiveValue(null)
-                filePathCallback = null
-                dialog.dismiss()
-                hideSystemBars()
-            }
-            root.addView(actions)
-            dialog = AlertDialog.Builder(this).setTitle("Open Files / Folder").setView(root).create()
-            dialog.setOnCancelListener {
-                filePathCallback?.onReceiveValue(null)
-                filePathCallback = null
-                hideSystemBars()
-            }
-            dialog.show()
-            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), (resources.displayMetrics.heightPixels * 0.88).toInt())
+        fun chooseFolder(folder:SmbFile) {
+            Thread { try { val hasSub=folder.listFiles().any{it.isDirectory}; runOnUiThread {
+                val load={ include:Boolean -> loadRemoteFolder(folder,include) }
+                if(hasSub) AlertDialog.Builder(this).setTitle("Load folder contents").setMessage("Subfolders are available. Include files from subfolders too?").setPositiveButton("Include Subfolder Data"){_,_->load(true)}.setNegativeButton("Exclude Subfolder Data"){_,_->load(false)}.show()
+                else load(false)
+            } } catch(e:Exception){ showSmbError("Unable to inspect SMB folder: ${e.message}") } }.start()
+        }
+        render={ val current=history[index]; selected=null
+            Thread { try { val dir=SmbFile(current,context); val entries=dir.listFiles().filter{it.name!="./"&&it.name!="../"}.sortedWith(compareBy<SmbFile>({!it.isDirectory},{it.name.lowercase()})); runOnUiThread {
+                val root=android.widget.LinearLayout(this).apply{orientation=1;setPadding(18,12,18,8)}; root.addView(android.widget.TextView(this).apply{text=current;textSize=14f})
+                val list=android.widget.ListView(this); list.adapter=android.widget.ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,entries.map{(if(it.isDirectory)"📁 " else "📄 ")+it.name.trimEnd('/')}); list.choiceMode=1
+                list.setOnItemClickListener{_,_,p,_->selected=entries[p];list.setItemChecked(p,true)}
+                root.addView(list,android.widget.LinearLayout.LayoutParams(-1,0,1f)); val bar=android.widget.LinearLayout(this).apply{gravity=android.view.Gravity.CENTER}
+                lateinit var dlg:AlertDialog
+                fun b(t:String,en:Boolean=true,a:()->Unit){bar.addView(android.widget.Button(this).apply{text=t;isEnabled=en;setOnClickListener{a()}},android.widget.LinearLayout.LayoutParams(0,-2,1f))}
+                b("Load All File"){dlg.dismiss();filePathCallback?.onReceiveValue(null);filePathCallback=null;chooseFolder(selected?.takeIf{it.isDirectory}?:dir)}
+                b("Single File"){val f=selected;if(f!=null&&!f.isDirectory&&isSupportedPatternFile(f.name)){val token=UUID.randomUUID().toString();smbFiles[token]=f.toString();filePathCallback?.onReceiveValue(arrayOf(Uri.parse("smbfile://$token")));filePathCallback=null;dlg.dismiss();hideSystemBars()}else android.widget.Toast.makeText(this,"Select one PLT / HPGL / ZIP file.",0).show()}
+                b("Enter"){val f=selected;if(f?.isDirectory==true){history.add(f.toString());index++;dlg.dismiss();render()}}
+                b("Back",index>0){index--;dlg.dismiss();render()}; b("Forward",index<history.lastIndex){index++;dlg.dismiss();render()}; b("Cancel"){filePathCallback?.onReceiveValue(null);filePathCallback=null;dlg.dismiss();hideSystemBars()}
+                root.addView(bar); dlg=AlertDialog.Builder(this).setTitle("SMB: $current").setView(root).create();dlg.setOnCancelListener{filePathCallback?.onReceiveValue(null);filePathCallback=null;hideSystemBars()};dlg.show();dlg.window?.setLayout((resources.displayMetrics.widthPixels*.96).toInt(),(resources.displayMetrics.heightPixels*.88).toInt())
+            } } } catch(e:Exception){showSmbError("SMB folder navigation failed: ${e.message}")} }.start()
         }
         render()
     }
