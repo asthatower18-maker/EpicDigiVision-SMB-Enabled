@@ -724,6 +724,7 @@
       <div class="exp-actions">
         <button id="btnExpSingleZip" title="Open Selected Single File / ZIP (or pick from disk)">Single / ZIP</button>
         <button id="btnExpUploadFolder" title="Load All PLT/ZIP Files in Current Folder into Queue">Load Folder</button>
+        <button id="btnExpEnter" title="Enter the selected folder">Enter</button>
         <button id="btnExpBack" title="Go Back Folder" disabled>Back</button>
         <button id="btnExpForward" title="Go Forward Folder" disabled>Forward</button>
         <button id="btnExpRefresh" title="Refresh Current Folder for New Files">↻ Refresh</button>
@@ -886,6 +887,7 @@ const btnExpSingleZip = document.getElementById("btnExpSingleZip");
 const btnExpUploadFolder = document.getElementById("btnExpUploadFolder");
 const btnExpBack = document.getElementById("btnExpBack");
 const btnExpForward = document.getElementById("btnExpForward");
+const btnExpEnter = document.getElementById("btnExpEnter");
 const btnExpRefresh = document.getElementById("btnExpRefresh");
 const btnExpOverlayBase = document.getElementById("btnExpOverlayBase");
 const btnExpOverlayBlue = document.getElementById("btnExpOverlayBlue");
@@ -1320,11 +1322,8 @@ function renderExplorerEntries() {
     row.addEventListener("dblclick", async () => {
       Explorer.selectedIndex = idx;
       if (item.kind === "directory") {
-        Explorer.history = Explorer.history.slice(0, Explorer.historyIndex + 1);
-        const dirNode = getExplorerDirectoryNode(item);
-        Explorer.history.push({ handle: dirNode, name: item.name, isAndroidNode: isAndroidExplorerNode(item) });
-        Explorer.historyIndex++;
-        await refreshExplorerDirectory(true);
+        // Folder navigation is performed with the explicit Enter button.
+        return;
       } else {
         const fileObj = await getExplorerFile(item);
         if (!fileObj) return;
@@ -1341,6 +1340,23 @@ function renderExplorerEntries() {
 
     expItemsList.appendChild(row);
   });
+}
+
+async function enterSelectedExplorerFolder() {
+  const selected = Explorer.entries[Explorer.selectedIndex];
+  if (!selected || selected.kind !== "directory") {
+    alert("Select a folder first, then click Enter.");
+    return;
+  }
+  Explorer.history = Explorer.history.slice(0, Explorer.historyIndex + 1);
+  const dirNode = getExplorerDirectoryNode(selected);
+  Explorer.history.push({
+    handle: dirNode,
+    name: selected.name,
+    isAndroidNode: isAndroidExplorerNode(selected)
+  });
+  Explorer.historyIndex++;
+  await refreshExplorerDirectory(true);
 }
 
 async function getSelectedExplorerFileObj() {
@@ -3092,6 +3108,7 @@ btnExpClose.addEventListener("click", () => toggleExplorerPanel(false));
 btnExpSetRoot.addEventListener("click", requestSetRootFolderWithPassword);
 btnExpSingleZip.addEventListener("click", handleExplorerSingleOrZipClick);
 btnExpUploadFolder.addEventListener("click", handleExplorerLoadFolderClick);
+btnExpEnter.addEventListener("click", enterSelectedExplorerFolder);
 btnExpOverlayBase.addEventListener("click", handleExplorerOverlayBaseClick);
 btnExpOverlayBlue.addEventListener("click", handleExplorerOverlayBlueClick);
 
